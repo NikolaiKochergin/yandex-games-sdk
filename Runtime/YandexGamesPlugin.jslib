@@ -18,14 +18,6 @@ var yandexGamesLibrary = {
             sdkScript.onload = function () {
                 YaGames.init().then(function (sdk) {
                     yandexGames.sdk = sdk;
-                    var pauseCallback = function () {
-                        if (yandexGames.pauseCallbackPtr !== undefined)
-                            {{{ makeDynCall('vi', 'yandexGames.pauseCallbackPtr') }}}(true);
-                    };
-                    var resumeCallback = function () {
-                        if (yandexGames.pauseCallbackPtr !== undefined)
-                            {{{ makeDynCall('vi', 'yandexGames.pauseCallbackPtr') }}}(false);
-                    };
                     var playerAccountInitializationPromise = sdk.getPlayer({ signed: yandexGames.signed })
                         .then(function (playerAccount) {
                         yandexGames.playerAccount = playerAccount;
@@ -33,8 +25,14 @@ var yandexGamesLibrary = {
                         throw new Error('PlayerAccount failed to initialize.');
                     });
                     Promise.all([playerAccountInitializationPromise]).then(function () {
-                        yandexGames.sdk.on('game_api_pause', pauseCallback);
-                        yandexGames.sdk.on('game_api_resume', resumeCallback);
+                        yandexGames.sdk.on('game_api_pause', function () {
+                            if (yandexGames.pauseCallbackPtr !== undefined)
+                                {{{ makeDynCall('vi', 'yandexGames.pauseCallbackPtr') }}}(true);
+                        });
+                        yandexGames.sdk.on('game_api_resume', function () {
+                            if (yandexGames.pauseCallbackPtr !== undefined)
+                                {{{ makeDynCall('vi', 'yandexGames.pauseCallbackPtr') }}}(false);
+                        });
                         yandexGames.isInitialized = true;
                         {{{ makeDynCall('v', 'successCallbackPtr') }}}();
                     });
