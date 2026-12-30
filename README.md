@@ -1,8 +1,8 @@
-# Yandex Games SDK для Unity 2.0.0
+# Yandex Games SDK для Unity 2.0.1
 
 Пакет `com.verve-place.yandexgames` связывает Unity WebGL с [HTML5 SDK Яндекс Игр](https://yandex.ru/dev/games/doc/ru/sdk/sdk-about). В Unity Editor запросы обрабатывает локальный симулятор.
 
-**[Открыть демо в Яндекс Играх](https://yandex.ru/games/app/435941?draft=true)** · Черновик версии 2.0.0
+**[Открыть демо в Яндекс Играх](https://yandex.ru/games/app/435941?draft=true)** · Черновик версии 2.0.1
 
 В демо можно проверить рекламу, облачные сохранения, лидерборды и асинхронный мультиплеер. Для лидербордов на этой странице используются имена `leaderboardNumeric` и `leaderboardTime`. В примере из пакета по умолчанию выбраны `numeric` и `timeric`. В своей игре укажите технические имена из консоли Яндекс Игр.
 
@@ -18,6 +18,12 @@
 | Playtesting Sample | uGUI с TextMesh Pro, TMP Essential Resources, Audio, Input Manager (Old) или Both |
 | Unity Localization | Опционально. При наличии `com.unity.localization` версии 1.5.4 или новее в сборку SDK включается `YandexGamesLocaleSelector` |
 
+### Касания в Unity 6.7
+
+В сборках только для WebGL 2 VerveTemplate автоматически включает обход [UUM-164207](https://issuetracker.unity.com/issues/28227) для 6000.7.0 начиная с a3 и для 6000.7.1f1. По первому касанию Unity могла показать окно с `SuspendError`. Для этого плеера используется встроенный режим без JSPI. Другие версии, сборки с WebGPU и собственные шаблоны без флага сохраняют штатное поведение.
+
+При обновлении с 2.0.0 обновите и [копию шаблона](MIGRATION.md) в Assets, затем пересоберите игру. Одной замены пакета для старой копии шаблона недостаточно.
+
 ## Установка
 
 В Unity откройте **Window → Package Manager**. Выберите один способ установки.
@@ -25,21 +31,21 @@
 - Для Git выберите **Install package from git URL** и вставьте ссылку с тегом версии.
 
   ```text
-  https://github.com/NikolaiKochergin/yandex-games-sdk.git#2.0.0
+  https://github.com/NikolaiKochergin/yandex-games-sdk.git#2.0.1
   ```
 
-- Для архива `com.verve-place.yandexgames-2.0.0.tgz` используйте **Install package from tarball** без распаковки.
-- Для `com.verve-place.yandexgames-2.0.0.zip` распакуйте пакет вне папки `Assets`, выберите **Install package from disk** и укажите файл `package.json`. Сохраните распакованную папку, пока проект ссылается на неё.
+- Для архива `com.verve-place.yandexgames-2.0.1.tgz` используйте **Install package from tarball** без распаковки.
+- Для `com.verve-place.yandexgames-2.0.1.zip` распакуйте пакет вне папки `Assets`, выберите **Install package from disk** и укажите файл `package.json`. Сохраните распакованную папку, пока проект ссылается на неё.
 
-Архивы доступны в [релизе 2.0.0](https://github.com/NikolaiKochergin/yandex-games-sdk/releases/tag/2.0.0). Для проектов, остающихся на 1.3.1, закрепите тег `#1.3.1` до миграции.
+Архивы доступны в [релизе 2.0.1](https://github.com/NikolaiKochergin/yandex-games-sdk/releases/tag/2.0.1). Для проектов, остающихся на 1.3.1, закрепите тег `#1.3.1` до миграции.
 
-Проверьте в Package Manager имя `com.verve-place.yandexgames` и версию `2.0.0`. Если код игры находится в собственной сборке, добавьте ссылку на `VervePlace.YandexGames` в её `.asmdef`. Устанавливать Node.js или TypeScript в проект игры не требуется.
+Проверьте в Package Manager имя `com.verve-place.yandexgames` и версию `2.0.1`. Если код игры находится в собственной сборке, добавьте ссылку на `VervePlace.YandexGames` в её `.asmdef`. Устанавливать Node.js или TypeScript в проект игры не требуется.
 
 Для запуска примера импортируйте **Playtesting Sample** на вкладке **Samples** пакета. Если в проекте ещё нет ресурсов TMP, выберите **Window → TextMeshPro → Import TMP Essential Resources**. Откройте `PlaytestingScene.unity` внутри `Assets/Samples/Yandex Games SDK/<версия>/Playtesting Sample/` и нажмите Play. В **Window → Yandex Games → Simulator** можно переключить профиль, задержку, ошибки, сценарии рекламы и оплат. Данные симулятора сбрасываются между запусками.
 
 ### Дополнительно для Codex
 
-При желании распакуйте отдельный архив `verve-yandex-games-skill-2.0.0.zip` в `.agents/skills/` в корне проекта игры. Проверьте путь `.agents/skills/verve-yandex-games/SKILL.md`. Пример запроса к Codex — «Используй $verve-yandex-games, чтобы подключить рекламу к существующему сервису игры и проверить её в симуляторе». Для работы SDK в Unity этот архив не требуется.
+При желании распакуйте отдельный архив `verve-yandex-games-skill-2.0.1.zip` в `.agents/skills/` в корне проекта игры. Проверьте путь `.agents/skills/verve-yandex-games/SKILL.md`. Пример запроса к Codex — «Используй $verve-yandex-games, чтобы подключить рекламу к существующему сервису игры и проверить её в симуляторе». Для работы SDK в Unity этот архив не требуется.
 
 ## Первый запуск в своей сцене
 

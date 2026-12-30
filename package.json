@@ -1,6 +1,6 @@
 {
   "name": "com.verve-place.yandexgames",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "displayName": "Yandex Games SDK",
   "type": "library",
   "unity": "6000.7",

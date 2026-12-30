@@ -52,6 +52,10 @@
     const isMobileDevice = /Android|webOS|iPhone|iPad|iPod|BlackBerry|BB|PlayBook|IEMobile|Windows Phone|Kindle|Silk|Opera Mini/i.test(navigator.userAgent);
 
     const settings = {
+        #if USE_WEBGL_2_0 && !USE_WEBGPU && /^6000\.7\.(?:0(?:a(?:[3-9]|\d{2,})|[bf]\d+)|1f1)$/.test(UNITY_VERSION)
+        // UUM-164207: use Unity's no-JSPI path only in this WebGL 2 player.
+        verveTouchCompatibility: true,
+        #endif
         dataUrl: "Build/{{{ DATA_FILENAME }}}",
         frameworkUrl: "Build/{{{ FRAMEWORK_FILENAME }}}",
         #if USE_WASM
