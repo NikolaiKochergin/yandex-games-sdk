@@ -23,13 +23,18 @@ namespace VervePlace.YandexGames
             [field: Preserve]
             public bool invert_sort_order;
             [field: Preserve]
+            public string sort_order;
+            [field: Preserve]
             public ScoreFormat score_format;
+            // Compatibility alias for existing games. HTML5 uses score_format.type.
             [field: Preserve]
             public string type;
             
             [Serializable]
             public class ScoreFormat
             {
+                [field: Preserve]
+                public string type;
                 [field: Preserve]
                 public Options options;
 

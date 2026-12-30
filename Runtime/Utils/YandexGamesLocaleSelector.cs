@@ -14,21 +14,30 @@ namespace VervePlace.YandexGames
         [SerializeField] private LocaleIdentifier _defaultLocal = new(SystemLanguage.English);
         [SerializeField] private bool _isLocaleSaveToPrefs;
 
-#if !UNITY_EDITOR
-        public Locale GetStartupLocale(ILocalesProvider availableLocales) =>
-            availableLocales
-                .GetLocale(new LocaleIdentifier(_isLocaleSaveToPrefs
-                    ? PlayerPrefs.GetString(LocaleKey, YandexGamesSDK.Environment.i18n.lang)
-                    : YandexGamesSDK.Environment.i18n.lang));
-#else
-            public Locale GetStartupLocale(ILocalesProvider availableLocales) =>
-                availableLocales
-                    .GetLocale(new LocaleIdentifier(_isLocaleSaveToPrefs
-                        ? PlayerPrefs.GetString(LocaleKey, _defaultLocal.Code)
-                        : _defaultLocal.Code));
-#endif
+        public Locale GetStartupLocale(ILocalesProvider availableLocales)
+        {
+            Locale Find(string code) => string.IsNullOrWhiteSpace(code)
+                ? null
+                : availableLocales.GetLocale(new LocaleIdentifier(code));
+
+            if (_isLocaleSaveToPrefs)
+            {
+                var saved = Find(PlayerPrefs.GetString(LocaleKey, ""));
+                if (saved) return saved;
+            }
+
+            // Localization can start before the WebGL SDK has loaded.
+            if (YandexGamesSDK.IsInitialized)
+            {
+                var platform = Find(YandexGamesSDK.Environment?.i18n?.lang);
+                if (platform) return platform;
+            }
+            return availableLocales.GetLocale(_defaultLocal);
+        }
+
         public void PostInitialization(LocalizationSettings settings)
         {
+            if (!_isLocaleSaveToPrefs) return;
             Locale selectedLocale = settings.GetSelectedLocale();
             if (selectedLocale)
                 PlayerPrefs.SetString(LocaleKey, selectedLocale.Identifier.Code);

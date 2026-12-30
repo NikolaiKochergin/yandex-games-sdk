@@ -1,95 +1,76 @@
-﻿using System;
+using System;
 using System.Runtime.InteropServices;
 using AOT;
-using UnityEngine;
 
 namespace VervePlace.YandexGames
 {
     public static class GameplayMarkup
     {
-        private static Action<bool> s_onGamePausedCallback;
-        private static Action s_onHistoryBackEventHappened;
-        
+        private static event Action<bool> Paused;
+        private static bool s_listening;
+        public static bool IsPaused { get; private set; }
+
         public static event Action<bool> GamePaused
         {
             add
             {
-                AddGamePauseListener(OnGamePausedCallback);
-                s_onGamePausedCallback += value;
+                Paused += value;
+                if (s_listening)
+                {
+                    if (IsPaused) value?.Invoke(true);
+                    return;
+                }
+                s_listening = true;
+#if UNITY_WEBGL && !UNITY_EDITOR
+                AddGamePauseListener(SetPaused);
+#else
+                if (IsPaused) value?.Invoke(true);
+#endif
             }
-            remove => s_onGamePausedCallback -= value;
+            remove => Paused -= value;
         }
-        
-        public static event Action HistoryBackEventHappened
+
+        internal static void Reset()
         {
-            add
-            {
-                AddHistoryBackEventListener(OnHistoryBackCallback);
-                s_onHistoryBackEventHappened += value;
-            }
-            remove => s_onHistoryBackEventHappened -= value;
+            IsPaused = false;
+            s_listening = false;
+            Paused = null;
+            HistoryBackEventHappened = null;
         }
 
-        public static void GameReady()
-        {
-            if (YandexGamesSDK.CallbackLogging)
-                Debug.Log($"{nameof(YandexGamesSDK)}.{nameof(GameReady)} invoked");
-
-            YandexGamesSdkGameReady();
-        }
-
-        [DllImport("__Internal")]
-        private static extern void YandexGamesSdkGameReady();
-        
-        public static void GameStart()
-        {
-            if (YandexGamesSDK.CallbackLogging)
-                Debug.Log($"{nameof(YandexGamesSDK)}.{nameof(GameStart)} invoked");
-
-            YandexGamesSdkGameStart();
-        }
-
-        [DllImport("__Internal")]
-        private static extern void YandexGamesSdkGameStart();
-        
-        public static void GameStop()
-        {
-            if (YandexGamesSDK.CallbackLogging)
-                Debug.Log($"{nameof(YandexGamesSDK)}.{nameof(GameStop)} invoked");
-
-            YandexGamesSdkGameStop();
-        }
-
-        [DllImport("__Internal")]
-        private static extern void YandexGamesSdkGameStop();
-        
-        [DllImport("__Internal")]
-        private static extern void AddGamePauseListener(Action<bool> onGamePausedCallback);
-        
         [MonoPInvokeCallback(typeof(Action<bool>))]
-        private static void OnGamePausedCallback(bool isPaused)
+        internal static void SetPaused(bool paused)
         {
-            if (YandexGamesSDK.CallbackLogging)
-                Debug.Log($"{nameof(GameplayMarkup)}.{nameof(OnGamePausedCallback)} invoked, {nameof(isPaused)} = {isPaused}");
-            
-            s_onGamePausedCallback?.Invoke(isPaused);
+            if (paused == IsPaused) return;
+#if UNITY_EDITOR
+            EditorSimulator.Instance.SetPlaybackPaused(paused);
+#endif
+            IsPaused = paused;
+            Paused?.Invoke(paused);
         }
 
-        [DllImport("__Internal")]
-        private static extern void AddHistoryBackEventListener(Action onHistoryBackCallback);
-        
-        [MonoPInvokeCallback(typeof(Action))]
-        private static void OnHistoryBackCallback()
-        {
-            if (YandexGamesSDK.CallbackLogging)
-                Debug.Log($"{nameof(GameplayMarkup)}.{nameof(OnHistoryBackCallback)} invoked.");
-            
-            s_onHistoryBackEventHappened?.Invoke();
-        }
+        public static event Action HistoryBackEventHappened;
+        internal static void HistoryBack() => HistoryBackEventHappened?.Invoke();
 
+#if UNITY_EDITOR
+        public static void GameReady() => EditorSimulator.Instance.Log("Ready");
+        public static void GameStart() => EditorSimulator.Instance.SetGameplay(true);
+        public static void GameStop() => EditorSimulator.Instance.SetGameplay(false);
+        public static void DispatchExit()
+        {
+            if (YandexGamesSDK.IsInitialized && YandexGamesSDK.DeviceInfo.isTV)
+                EditorSimulator.Instance.Log("Exit");
+        }
+#else
+        public static void GameReady() => YandexGamesSdkGameReady();
+        public static void GameStart() => YandexGamesSdkGameStart();
+        public static void GameStop() => YandexGamesSdkGameStop();
         public static void DispatchExit() => DispatchExitEvent();
-
-        [DllImport("__Internal")]
-        private static extern void DispatchExitEvent();
+        [DllImport("__Internal")] private static extern void YandexGamesSdkGameReady();
+        [DllImport("__Internal")] private static extern void YandexGamesSdkGameStart();
+        [DllImport("__Internal")] private static extern void YandexGamesSdkGameStop();
+        [DllImport("__Internal")] private static extern void DispatchExitEvent();
+        [DllImport("__Internal")] private static extern void AddGamePauseListener(Action<bool> callback);
+#endif
     }
 }

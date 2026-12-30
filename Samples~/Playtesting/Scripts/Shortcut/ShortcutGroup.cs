@@ -1,4 +1,4 @@
-﻿using TMPro;
+using TMPro;
 using UnityEngine;
 
 namespace VervePlace.YandexGames.Samples
@@ -7,9 +7,15 @@ namespace VervePlace.YandexGames.Samples
     {
         [SerializeField] private TMP_Text _resultText;
 
-        public void OnCanShowPromptButtonClicked() => Shortcut.CanShowPrompt(OnGetCanShowPromptResultCallback);
+        public void OnCanShowPromptButtonClicked() => Shortcut.CanShowPrompt(OnGetCanShowPromptResultCallback, OnError);
 
-        public void OnShowPromptButtonClicked() => Shortcut.ShowPrompt(OnGetShowPromptResultCallback);
+        public void OnShowPromptButtonClicked() => Shortcut.CanShowPrompt(canShow =>
+        {
+            if (canShow) Shortcut.ShowPrompt(OnGetShowPromptResultCallback, OnError);
+            else OnGetCanShowPromptResultCallback(false);
+        }, OnError);
+
+        private void OnError(string message) => _resultText.text = message;
 
         private void OnGetCanShowPromptResultCallback(bool canShow) =>
             _resultText.text = canShow 

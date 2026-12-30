@@ -1,20 +1,25 @@
 {
   "name": "com.verve-place.yandexgames",
-  "version": "1.3.1",
+  "version": "2.0.0",
   "displayName": "Yandex Games SDK",
   "type": "library",
-  "unity": "2020.3",
-  "description": "Yandex Games Unity SDK for the WebGL platform.",
+  "unity": "6000.7",
+  "dependencies": {
+    "com.unity.modules.jsonserialize": "1.0.0",
+    "com.unity.modules.uielements": "1.0.0",
+    "com.unity.modules.unitywebrequesttexture": "1.0.0"
+  },
+  "description": "Unity WebGL integration for Yandex Games with an Editor simulator, project validator and playtesting samples.",
   "license": "MIT",
   "samples": [
     {
       "displayName": "Playtesting Sample",
-      "description": "Contains sample for uploading to Yandex Games and manually testing the SDK.",
+      "description": "SDK test scene. Requires uGUI, TMP Essential Resources, Audio and the legacy Input Manager (or Both).",
       "path": "Samples~/Playtesting"
     },
     {
       "displayName": "WebGLTemplates",
-      "description": "WebGL Template with Yandex Metrika support",
+      "description": "Copy VerveTemplate to Assets/WebGLTemplates after import. Yandex Metrica is optional.",
       "path": "Samples~/WebGLTemplates"
     }
   ],

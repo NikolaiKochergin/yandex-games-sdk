@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using UnityEngine.Scripting;
 
 namespace VervePlace.YandexGames
@@ -14,6 +14,16 @@ namespace VervePlace.YandexGames
         public Internationalization i18n;
         [field: Preserve]
         public string payload;
+        [Preserve] public Referrer referrer;
+
+        [Serializable]
+        public class Referrer
+        {
+            [Preserve] public string type;
+            [Preserve] public string promoId;
+            [Preserve] public string intent;
+            [Preserve] public string inappId;
+        }
 
         [Serializable]
         public class App

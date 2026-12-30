@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections;
 using UnityEngine;
 using UnityEngine.Networking;
@@ -33,6 +33,15 @@ namespace VervePlace.YandexGames
 
     public IEnumerator Download(Action<Texture2D> successCallback = null, Action<string> errorCallback = null)
     {
+#if UNITY_EDITOR
+      if (_url?.StartsWith("sim://", StringComparison.Ordinal) == true)
+      {
+        _texture = Texture2D.grayTexture;
+        IsDownloadFinished = IsDownloadSuccessful = true;
+        successCallback?.Invoke(_texture);
+        yield break;
+      }
+#endif
       using (UnityWebRequest downloadTextureWebRequest = UnityWebRequestTexture.GetTexture(_url))
       {
         UnityWebRequestAsyncOperation downloadOperation = downloadTextureWebRequest.SendWebRequest();

@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -14,18 +14,28 @@ namespace VervePlace.YandexGames.Samples
         [SerializeField] private TMP_InputField _setKeysDataInputField;
         [SerializeField] private TMP_Text _getKeysDataText;
         
+        private void OnEnable() => PlayerAccount.ProgressChanged += ReloadProgress;
+        private void OnDisable() => PlayerAccount.ProgressChanged -= ReloadProgress;
+
+        private void ReloadProgress()
+        {
+            _getKeysDataText.text = "";
+            _getDataText.text = "";
+            OnGetDataButtonClicked();
+        }
+
         public void OnSetDataButtonClicked() => PlayerAccount.SetCloudSaveData(_setDataInputField.text, _flushToggle.isOn, OnSetCloudSaveDataSuccess, OnGetCloudSaveDataError);
         public void OnGetDataButtonClicked() => PlayerAccount.GetCloudSaveData(dataJson => _getDataText.text = dataJson, OnGetCloudSaveDataError);
 
         public void OnGetKeysDataButtonClicked()
         {
-            string[] keys = string.IsNullOrEmpty(_setKeysDataInputField.text) ? null : _setKeysDataInputField.text.Split(' ');
+            var keys = _setKeysDataInputField.text.Split((char[])null, System.StringSplitOptions.RemoveEmptyEntries);
             PlayerAccount.GetKeysCloudSaveData(keys, OnGetKeysDataSuccess, OnGetKeysDataError);
         }
 
         private void OnGetKeysDataSuccess(IReadOnlyDictionary<string, string> keysData)
         {
-            _getKeysDataText.text = "";
+            _getKeysDataText.text = keysData.Count == 0 ? "No keys found" : "";
             foreach (KeyValuePair<string, string> keyData in keysData) 
                 _getKeysDataText.text += $"<color=\"green\">{keyData.Key}</color>: {keyData.Value}\n";
         }

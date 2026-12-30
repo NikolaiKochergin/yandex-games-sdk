@@ -1,0 +1,21 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <ui:Style src="MockAd.uss" />
+    <ui:VisualElement name="sticky" class="ad banner">
+        <ui:Label text="AD" class="badge" />
+        <ui:Label text="Тестовый баннер" class="banner-title" />
+        <ui:Label text="Yandex Games" class="muted" />
+    </ui:VisualElement>
+    <ui:VisualElement name="fullscreen" class="ad backdrop" focusable="true">
+        <ui:VisualElement class="card">
+            <ui:VisualElement class="header">
+                <ui:Label text="AD" class="badge" />
+                <ui:Label text="Yandex Games" class="brand" />
+                <ui:Button name="dismiss" text="×" class="dismiss" />
+            </ui:VisualElement>
+            <ui:Label name="title" class="title" />
+            <ui:Label name="status" text="Тестовый показ" class="muted" />
+            <ui:Button name="complete" class="primary" />
+            <ui:Button name="skip" text="Закрыть без награды" class="secondary" />
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>

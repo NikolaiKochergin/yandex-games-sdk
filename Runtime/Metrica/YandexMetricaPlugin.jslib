@@ -1,8 +1,13 @@
 const yandexMetricaLibrary = {
   $yandexMetrica: {
     yandexMetricaSend: function (eventName, eventData) {
-      const eventDataJson = eventData === '' ? undefined : JSON.parse(eventData);
-      ym(window.yandexMetricaCounterId, 'reachGoal', eventName, eventDataJson);
+      if (typeof ym !== 'function' || !window.yandexMetricaCounterId) return;
+      try {
+        const eventDataJson = eventData === '' ? undefined : JSON.parse(eventData);
+        ym(window.yandexMetricaCounterId, 'reachGoal', eventName, eventDataJson);
+      } catch (error) {
+        console.warn('Yandex Metrica event could not be sent.', error.message);
+      }
     },
   },
 

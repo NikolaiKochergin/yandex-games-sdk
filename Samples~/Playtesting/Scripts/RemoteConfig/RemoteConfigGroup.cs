@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Text;
 using TMPro;
 using UnityEngine;
@@ -16,30 +16,34 @@ namespace VervePlace.YandexGames.Samples
             Dictionary<string, string> defaultFlags = new();
             Dictionary<string, string> clientFeatures = new();
 
-            ParseInputStringToDictionary(_defaultFlagsInputField.text, defaultFlags);
-            ParseInputStringToDictionary(_clientFeaturesInputField.text, clientFeatures);
-
-            if (defaultFlags.Count == 0)
-                defaultFlags = null;
-
-            if (clientFeatures.Count == 0)
-                clientFeatures = null;
-            
-            RemoteConfig.GetFlags(OnGetRemoteConfigurationFlagsSuccessCallback, defaultFlags, clientFeatures, OnGetRemoteConfigurationFlagsErrorCallback);
-            return;
-            
-            void ParseInputStringToDictionary(string inputString, Dictionary<string, string> dictionary)
+            if (!ReadPairs(_defaultFlagsInputField.text, defaultFlags) ||
+                !ReadPairs(_clientFeaturesInputField.text, clientFeatures))
             {
-                string[] pairs = inputString.Split('\n');
-                foreach (string pair in pairs)
-                {
-                    string[] split = pair.Replace(" ", "").Split('=');
-                    if(split.Length == 2)
-                        dictionary.Add(split[0].Trim(), split[1].Trim());
-                }
+                OnGetRemoteConfigurationFlagsErrorCallback("Use one unique key=value per line.");
+                return;
             }
+
+            RemoteConfig.GetFlags(OnGetRemoteConfigurationFlagsSuccessCallback, defaultFlags, clientFeatures, error =>
+            {
+                OnGetRemoteConfigurationFlagsSuccessCallback(defaultFlags);
+                _remoteFlagsInfoText.text = $"Using local defaults ({error})\n" + _remoteFlagsInfoText.text;
+            });
         }
-        
+
+        private static bool ReadPairs(string text, Dictionary<string,string> values)
+        {
+            foreach (var line in text.Split('\n'))
+            {
+                if (string.IsNullOrWhiteSpace(line)) continue;
+                int index = line.IndexOf('=');
+                if (index < 1) return false;
+                string key = line.Substring(0, index).Trim();
+                if (key.Length == 0 || values.ContainsKey(key)) return false;
+                values.Add(key, line.Substring(index + 1).Trim());
+            }
+            return true;
+        }
+
         private void OnGetRemoteConfigurationFlagsSuccessCallback(IReadOnlyDictionary<string, string> response)
         {
             StringBuilder builder = new();

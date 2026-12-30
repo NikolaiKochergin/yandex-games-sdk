@@ -1,79 +1,40 @@
-﻿using System;
+using System;
 using System.Runtime.InteropServices;
-using AOT;
-using UnityEngine;
 
 namespace VervePlace.YandexGames
 {
     public static class GamesAPI
     {
-        private static Action<AllGameInfosResponse> s_onGetAllGameInfosResponseCallback;
-        private static Action<string> s_onGetAllGameInfosErrorCallback;
-        
-        private static Action<GameInfoResponse> s_onGetGameInfoByIdResponseCallback;
-        private static Action<string> s_onGetGameInfoByIdErrorCallback;
+        public static void GetAllGames(Action<AllGameInfosResponse> onSuccessCallback, Action<string> onErrorCallback = null) =>
+            SdkRequests.Query(SdkOperation.Games, onSuccessCallback, onErrorCallback);
 
-        public static void GetAllGames(Action<AllGameInfosResponse> onSuccessCallback, Action<string> onErrorCallback = null)
+        public static void GetGameByID(int id, Action<GameInfoResponse> onSuccessCallback, Action<string> onErrorCallback = null) =>
+            GetGameByID(id.ToString(System.Globalization.CultureInfo.InvariantCulture), onSuccessCallback, onErrorCallback);
+
+        public static void GetGameByID(string id, Action<GameInfoResponse> onSuccessCallback, Action<string> onErrorCallback = null)
         {
-            s_onGetAllGameInfosResponseCallback = onSuccessCallback;
-            s_onGetAllGameInfosErrorCallback = onErrorCallback;
-
-            GamesAPIGetAllGames(OnGetAllGameInfosResponseCallback, OnGetAllGameInfosErrorCallback);
+            if (!long.TryParse(id, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture,
+                    out long number) || number <= 0 || number > 9007199254740991L)
+            {
+                SdkRequests.Fail(onErrorCallback, "Expected a positive numeric game ID.");
+                return;
+            }
+            SdkRequests.Query<GameInfoResponse>(SdkOperation.Game, response =>
+            {
+                if (response == null || !response.isAvailable || response.game == null)
+                    response = new GameInfoResponse { isAvailable = false, game = null };
+                onSuccessCallback?.Invoke(response);
+            }, onErrorCallback, id);
         }
 
-        [DllImport("__Internal")]
-        private static extern void GamesAPIGetAllGames(Action<string> onSuccessCallback, Action<string> onErrorCallback);
-
-        [MonoPInvokeCallback(typeof(Action<string>))]
-        private static void OnGetAllGameInfosResponseCallback(string gameInfosResponseJson)
+        public static void OpenLink(string url)
         {
-            if (YandexGamesSDK.CallbackLogging)
-                Debug.Log($"{nameof(GamesAPI)}.{nameof(OnGetAllGameInfosResponseCallback)} invoked, {nameof(gameInfosResponseJson)} = {gameInfosResponseJson}");
-            
-            AllGameInfosResponse gameInfosResponse = gameInfosResponseJson == "null" ? null : JsonUtility.FromJson<AllGameInfosResponse>(gameInfosResponseJson);
-            s_onGetAllGameInfosResponseCallback?.Invoke(gameInfosResponse);
+#if UNITY_EDITOR
+            EditorSimulator.Instance.Log("Open link (simulated) " + url);
+#else
+            GamesAPIOpenLink(url);
+#endif
         }
-
-        [MonoPInvokeCallback(typeof(Action<string>))]
-        private static void OnGetAllGameInfosErrorCallback(string errorMessage)
-        {
-            if (YandexGamesSDK.CallbackLogging)
-                Debug.Log($"{nameof(GamesAPI)}.{nameof(OnGetAllGameInfosErrorCallback)} invoked, {nameof(errorMessage)} = {errorMessage}");
-
-            s_onGetAllGameInfosErrorCallback?.Invoke(errorMessage);
-        }
-
-        public static void GetGameByID(int id, Action<GameInfoResponse> onSuccessCallback, Action<string> onErrorCallback = null)
-        {
-            s_onGetGameInfoByIdResponseCallback = onSuccessCallback;
-            s_onGetGameInfoByIdErrorCallback = onErrorCallback;
-            
-            GamesAPIGetGameByID(id, OnGetGameInfoByIdResponseCallback, OnGetGameInfoByIdErrorCallback);
-        }
-
-        [DllImport("__Internal")]
-        private static extern void GamesAPIGetGameByID(int id, Action<string> onSuccessCallback, Action<string> onErrorCallback);
-
-        [MonoPInvokeCallback(typeof(Action<string>))]
-        private static void OnGetGameInfoByIdResponseCallback(string gameInfoResponseJson)
-        {
-            if (YandexGamesSDK.CallbackLogging)
-                Debug.Log($"{nameof(GamesAPI)}.{nameof(OnGetGameInfoByIdResponseCallback)} invoked, {nameof(gameInfoResponseJson)} = {gameInfoResponseJson}");
-            
-            GameInfoResponse gameInfoResponse = gameInfoResponseJson == "null" ? null : JsonUtility.FromJson<GameInfoResponse>(gameInfoResponseJson);
-            s_onGetGameInfoByIdResponseCallback?.Invoke(gameInfoResponse);
-        }
-
-        [MonoPInvokeCallback(typeof(Action<string>))]
-        private static void OnGetGameInfoByIdErrorCallback(string errorMessage)
-        {
-            if (YandexGamesSDK.CallbackLogging)
-                Debug.Log($"{nameof(GamesAPI)}.{nameof(OnGetGameInfoByIdErrorCallback)} invoked, {nameof(errorMessage)} = {errorMessage}");
-
-            s_onGetGameInfoByIdErrorCallback?.Invoke(errorMessage);
-        }
-
-        public static void OpenLink(string url) => GamesAPIOpenLink(url);
 
         [DllImport("__Internal")]
         private static extern void GamesAPIOpenLink(string url);

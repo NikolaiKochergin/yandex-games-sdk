@@ -1,4 +1,4 @@
-﻿using System.Collections;
+using System.Collections;
 using TMPro;
 using UnityEngine;
 
@@ -11,24 +11,44 @@ namespace VervePlace.YandexGames.Samples
         private void Awake()
         {
             PlayerAccount.Authorized += OnAuthorized;
+            PlayerAccount.ProgressChanged += OnAuthorized;
+            PlayerAccount.ProgressRefreshFailed += OnRefreshError;
             PlayerAccount.AuthorizationDialogOpened += OnAuthorizationDialogOpened;
             PlayerAccount.AuthorizationDialogClosed += OnAuthorizationDialogClosed;
         }
 
         private IEnumerator Start()
         {
-            yield return new WaitUntil(() => YandexGamesSDK.IsInitialized);
+            yield return new WaitUntil(() => YandexGamesSDK.IsInitialized || YandexGamesSDK.State == InitializationState.Failed);
             OnAuthorized();
         }
 
         private void OnDestroy()
         {
             PlayerAccount.Authorized -= OnAuthorized;
+            PlayerAccount.ProgressChanged -= OnAuthorized;
+            PlayerAccount.ProgressRefreshFailed -= OnRefreshError;
             PlayerAccount.AuthorizationDialogOpened -= OnAuthorizationDialogOpened;
             PlayerAccount.AuthorizationDialogClosed -= OnAuthorizationDialogClosed;
         }
 
-        public void OnAuthorizeButtonClicked() => PlayerAccount.Authorize();
+        private bool _retry;
+
+        private void OnRefreshError(string message)
+        {
+            _retry = true;
+            _authorizationStatusText.text = message + " Press Authorize to retry.";
+        }
+
+        public void OnAuthorizeButtonClicked()
+        {
+            if (_retry)
+            {
+                _retry = false;
+                PlayerAccount.RefreshProgress();
+            }
+            else PlayerAccount.Authorize(OnAuthorized, message => _authorizationStatusText.text = message);
+        }
 
         private void OnAuthorized() =>
             _authorizationStatusText.text = PlayerAccount.IsAuthorized

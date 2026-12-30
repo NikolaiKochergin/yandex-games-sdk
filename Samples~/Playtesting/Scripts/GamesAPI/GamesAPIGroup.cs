@@ -1,4 +1,4 @@
-﻿using TMPro;
+using TMPro;
 using UnityEngine;
 
 namespace VervePlace.YandexGames.Samples
@@ -17,14 +17,11 @@ namespace VervePlace.YandexGames.Samples
 
         public void OnGetGameByIdButtonClicked()
         {
-            if (int.TryParse(_gameIdInputField.text, out int gameId))
-                GamesAPI.GetGameByID(gameId, OnGetGameByIdResponseCallback, OnGetErrorCallback);
-            else
-                _gameIdInputField.text = "Please enter \na valid game id";
+            GamesAPI.GetGameByID(_gameIdInputField.text.Trim(), OnGetGameByIdResponseCallback, OnGetErrorCallback);
         }
 
         public void OnOpenGameCatalogButtonClicked() => 
-            GamesAPI.GetAllGames(gamesInfo => _gameCatalog.Display(gamesInfo));
+            GamesAPI.GetAllGames(gamesInfo => _gameCatalog.Display(gamesInfo), OnGetErrorCallback);
 
         private void OnGetAllGamesResponseCallback(AllGameInfosResponse response) => 
             _responseText.text = JsonUtility.ToJson(response, true);

@@ -1,0 +1,95 @@
+.ad {
+    --ink: #1c1f2c;
+    --accent: #ffce42;
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    color: #ffffff;
+    align-items: center;
+    justify-content: center;
+    font-size: 15px;
+}
+.ad Label {
+    margin: 0;
+    padding: 0;
+    -unity-text-align: middle-center;
+}
+.backdrop {
+    top: 0;
+    background-color: rgba(6, 9, 17, 0.83);
+}
+.card {
+    width: 376px;
+    max-width: 94%;
+    background-color: var(--ink);
+    border-color: #3b3e50;
+    border-width: 1px;
+    border-radius: 22px;
+    padding: 18px 24px 24px;
+}
+.banner, .header {
+    flex-direction: row;
+    align-items: center;
+}
+.banner {
+    height: 54px;
+    background-color: var(--ink);
+    border-top-color: #454a60;
+    border-top-width: 1px;
+}
+.ad .badge {
+    font-size: 13px;
+    -unity-font-style: bold;
+    color: var(--ink);
+    background-color: var(--accent);
+    padding: 3px 6px;
+    border-radius: 5px;
+    margin-right: 10px;
+}
+.ad .brand {
+    flex-grow: 1;
+    -unity-text-align: middle-left;
+    -unity-font-style: bold;
+}
+.ad .banner-title {
+    -unity-font-style: bold;
+    margin-right: 16px;
+}
+.ad .title {
+    font-size: 24px;
+    -unity-font-style: bold;
+    margin: 24px 0 6px;
+}
+.ad .muted { color: #c9cce0; }
+.ad .countdown { color: var(--accent); }
+.ad Button {
+    background-image: none;
+    background-color: #303443;
+    border-width: 0;
+    border-radius: 12px;
+    font-size: 16px;
+    color: #ffffff;
+    -unity-font-style: bold;
+    height: 48px;
+    margin: 10px 0 0;
+    padding: 0;
+}
+.ad .dismiss {
+    font-size: 24px;
+    width: 38px;
+    height: 38px;
+    margin: 0;
+    border-radius: 19px;
+}
+.ad .primary {
+    background-color: var(--accent);
+    color: var(--ink);
+    margin-top: 28px;
+}
+.ad Button:focus { border-width: 2px; border-color: #ffffff; }
+.ad Button:hover { background-color: #44495f; }
+.ad .primary:hover { background-color: #ffdf79; }
+.ad Button:active { background-color: #777d95; }
+.ad .primary:active { background-color: #f3ac21; }
+.ad Button:disabled { opacity: 0.45; }

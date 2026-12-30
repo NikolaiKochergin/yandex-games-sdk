@@ -1,4 +1,4 @@
-﻿using TMPro;
+using TMPro;
 using UnityEngine;
 
 namespace VervePlace.YandexGames.Samples
@@ -9,7 +9,7 @@ namespace VervePlace.YandexGames.Samples
         [SerializeField] private TMP_Text _warmupText;
 
         public void OnWarmupButtonClick() =>
-            Billing.Warmup(OnWarmupSuccessCallback);
+            Billing.Warmup(OnWarmupSuccessCallback, OnGetProductsErrorCallback);
 
         public void OnGetProductsCatalogButtonClicked() => 
             Billing.GetProductsCatalog(OnGetProductsCatalogSuccessCallback, OnGetProductsErrorCallback);

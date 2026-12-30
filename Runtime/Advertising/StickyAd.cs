@@ -1,40 +1,32 @@
-﻿using System;
-using System.Runtime.InteropServices;
-using AOT;
-using UnityEngine;
+using System;
 
 namespace VervePlace.YandexGames
 {
     public static class StickyAd
     {
-        private static Action<bool, string> s_onGetStickyAdStatusCallback;
-        
-        public static void Show() => StickyAdShow();
-
-        [DllImport("__Internal")]
-        private static extern void StickyAdShow();
-
-        public static void Hide() => StickyAdHide();
-
-        [DllImport("__Internal")]
-        private static extern void StickyAdHide();
-
-        public static void GetStatus(Action<bool, string> statusCallback)
+        [Serializable]
+        private class Status
         {
-            s_onGetStickyAdStatusCallback = statusCallback;
-            StickyAdGetStatus(OnGetStickyAdStatusCallback);
+            public bool stickyAdvIsShowing = false;
+            public string reason = "";
         }
 
-        [DllImport("__Internal")]
-        private static extern void StickyAdGetStatus(Action<bool, string> onGetStickyAdStatusCallback);
+        private static void Request(SdkOperation op, Action<bool, string> result, Action<string> error) =>
+            SdkRequests.Query<Status>(op, s =>
+            {
+                if (result != null) result(s.stickyAdvIsShowing, s.reason ?? "");
+                else if (!string.IsNullOrEmpty(s.reason)) SdkRequests.Fail(error, s.reason);
+            }, error);
 
-        [MonoPInvokeCallback(typeof(Action<bool, string>))]
-        private static void OnGetStickyAdStatusCallback(bool stickyAdvIsShowing, string reason)
-        {
-            if (YandexGamesSDK.CallbackLogging)
-                Debug.Log($"{nameof(StickyAd)}.{nameof(OnGetStickyAdStatusCallback)} invoked, {nameof(stickyAdvIsShowing)} = {stickyAdvIsShowing}, {nameof(reason)} = {reason}");
-            
-            s_onGetStickyAdStatusCallback?.Invoke(stickyAdvIsShowing, reason);
-        }
+        public static void Show() => Show(null);
+        public static void Show(Action<bool, string> result, Action<string> error = null) =>
+            Request(SdkOperation.StickyShow, result, error);
+        public static void Hide() => Hide(null);
+        public static void Hide(Action<bool, string> result, Action<string> error = null) =>
+            Request(SdkOperation.StickyHide, result, error);
+
+        public static void GetStatus(Action<bool, string> statusCallback) => GetStatus(statusCallback, null);
+        public static void GetStatus(Action<bool, string> statusCallback, Action<string> error) =>
+            Request(SdkOperation.StickyStatus, statusCallback, error);
     }
 }

@@ -1,178 +1,44 @@
-﻿using System;
-using System.Runtime.InteropServices;
-using AOT;
-using UnityEngine;
+using System;
 
 namespace VervePlace.YandexGames
 {
     public static class Billing
     {
-        #region WarmupBilling
+        public static void Warmup(Action onSuccessCallback = null) => Warmup(onSuccessCallback, null);
+        public static void Warmup(Action onSuccessCallback, Action<string> onErrorCallback) =>
+            SdkRequests.Call(SdkOperation.Warmup, _ => onSuccessCallback?.Invoke(), onErrorCallback);
 
-        private static Action s_onWarmupSuccessCallback;
-        
-        public static void Warmup(Action onSuccessCallback = null)
-        {
-            s_onWarmupSuccessCallback = onSuccessCallback;
-            
-            WarmupBilling(OnWarmupSuccessCallback);
-        }
+        public static void PurchaseProduct(string productId, Action<PurchasedProduct> onSuccessCallback = null,
+            Action<string> onErrorCallback = null, string developerPayload = "") =>
+            SdkRequests.Query(SdkOperation.Purchase, onSuccessCallback, onErrorCallback, productId, developerPayload);
 
-        [DllImport("__Internal")]
-        private static extern void WarmupBilling(Action successCallback);
+        public static void GetPurchasedProducts(Action<PurchasedProductsResponse> onSuccessCallback,
+            Action<string> onErrorCallback = null) =>
+            SdkRequests.Query(SdkOperation.Purchases, onSuccessCallback, onErrorCallback);
 
-        [MonoPInvokeCallback(typeof(Action))]
-        private static void OnWarmupSuccessCallback()
-        {
-            if (YandexGamesSDK.CallbackLogging)
-                Debug.Log($"{nameof(Billing)}.{nameof(OnWarmupSuccessCallback)} invoked");
-            
-            s_onWarmupSuccessCallback?.Invoke();
-        }
+        // Send the opaque receipt to your server for verification before granting anything.
+        public static void PurchaseProductSigned(string productId, Action<string> onSignature,
+            Action<string> onErrorCallback = null, string developerPayload = "") =>
+            Signed(SdkOperation.PurchaseSigned, productId, developerPayload, onSignature, onErrorCallback);
 
-        #endregion
-        
-        
-        #region PurchaseProduct
-        private static Action<PurchasedProduct> s_onPurchaseProductSuccessCallback;
-        private static Action<string> s_onPurchaseProductErrorCallback;
-        
-        public static void PurchaseProduct(string productId, Action<PurchasedProduct> onSuccessCallback = null, Action<string> onErrorCallback = null, string developerPayload = "")
-        {
-            s_onPurchaseProductSuccessCallback = onSuccessCallback;
-            s_onPurchaseProductErrorCallback = onErrorCallback;
+        public static void GetPurchasedProductsSigned(Action<string> onSignature, Action<string> onErrorCallback = null) =>
+            Signed(SdkOperation.PurchasesSigned, "", "", onSignature, onErrorCallback);
 
-            BillingPurchaseProduct(productId, OnPurchaseProductSuccessCallback, OnPurchaseProductErrorCallback, developerPayload);
-        }
+        [Serializable] private sealed class Receipt { public string signature = ""; }
 
-        [DllImport("__Internal")]
-        private static extern void BillingPurchaseProduct(string productId, Action<string> successCallback, Action<string> errorCallback, string developerPayload);
+        private static void Signed(SdkOperation operation, string id, string payload, Action<string> success, Action<string> error) =>
+            SdkRequests.Query<Receipt>(operation, receipt =>
+            {
+                if (string.IsNullOrEmpty(receipt?.signature)) SdkRequests.Fail(error, "Missing signed purchase response.");
+                else success?.Invoke(receipt.signature);
+            }, error, id, payload);
 
-        [MonoPInvokeCallback(typeof(Action<string>))]
-        private static void OnPurchaseProductSuccessCallback(string purchaseProductResponseJson)
-        {
-            if (YandexGamesSDK.CallbackLogging)
-                Debug.Log($"{nameof(Billing)}.{nameof(OnPurchaseProductSuccessCallback)} invoked, {nameof(purchaseProductResponseJson)} = {purchaseProductResponseJson}");
+        public static void GetProductsCatalog(Action<CatalogProductsResponse> onSuccessCallback,
+            Action<string> onErrorCallback = null, CurrencyPictureSize currencyPictureSize = CurrencyPictureSize.medium) =>
+            SdkRequests.Query(SdkOperation.Catalog, onSuccessCallback, onErrorCallback, currencyPictureSize.ToString());
 
-            PurchasedProduct response = JsonUtility.FromJson<PurchasedProduct>(purchaseProductResponseJson);
-
-            s_onPurchaseProductSuccessCallback?.Invoke(response);
-        }
-
-        [MonoPInvokeCallback(typeof(Action<string>))]
-        private static void OnPurchaseProductErrorCallback(string errorMessage)
-        {
-            if (YandexGamesSDK.CallbackLogging)
-                Debug.Log($"{nameof(Billing)}.{nameof(OnPurchaseProductErrorCallback)} invoked, {nameof(errorMessage)} = {errorMessage}");
-
-            s_onPurchaseProductErrorCallback?.Invoke(errorMessage);
-        }
-        #endregion
-        
-        #region GetPurchasedProducts
-        private static Action<PurchasedProductsResponse> s_onGetPurchasedProductsSuccessCallback;
-        private static Action<string> s_onGetPurchasedProductsErrorCallback;
-        
-        public static void GetPurchasedProducts(Action<PurchasedProductsResponse> onSuccessCallback, Action<string> onErrorCallback = null)
-        {
-            s_onGetPurchasedProductsSuccessCallback = onSuccessCallback;
-            s_onGetPurchasedProductsErrorCallback = onErrorCallback;
-
-            BillingGetPurchasedProducts(OnGetPurchasedProductsSuccessCallback, OnGetPurchasedProductsErrorCallback);
-        }
-
-        [DllImport("__Internal")]
-        private static extern void BillingGetPurchasedProducts(Action<string> successCallback, Action<string> errorCallback);
-
-        [MonoPInvokeCallback(typeof(Action<string>))]
-        private static void OnGetPurchasedProductsSuccessCallback(string purchasedProductsResponseJson)
-        {
-            if (YandexGamesSDK.CallbackLogging)
-                Debug.Log($"{nameof(Billing)}.{nameof(OnGetPurchasedProductsSuccessCallback)} invoked, {nameof(purchasedProductsResponseJson)} = {purchasedProductsResponseJson}");
-
-            PurchasedProductsResponse response = JsonUtility.FromJson<PurchasedProductsResponse>(purchasedProductsResponseJson);
-
-            s_onGetPurchasedProductsSuccessCallback?.Invoke(response);
-        }
-
-        [MonoPInvokeCallback(typeof(Action<string>))]
-        private static void OnGetPurchasedProductsErrorCallback(string errorMessage)
-        {
-            if (YandexGamesSDK.CallbackLogging)
-                Debug.Log($"{nameof(Billing)}.{nameof(OnGetPurchasedProductsErrorCallback)} invoked, {nameof(errorMessage)} = {errorMessage}");
-
-            s_onGetPurchasedProductsErrorCallback?.Invoke(errorMessage);
-        }
-        #endregion
-        
-        #region GetCatalogProducts
-        private static Action<CatalogProductsResponse> s_onGetCatalogProductsSuccessCallback;
-        private static Action<string> s_onGetProductsCatalogErrorCallback;
-        
-        public static void GetProductsCatalog(Action<CatalogProductsResponse> onSuccessCallback, Action<string> onErrorCallback = null, CurrencyPictureSize currencyPictureSize = CurrencyPictureSize.medium)
-        {
-            s_onGetCatalogProductsSuccessCallback = onSuccessCallback;
-            s_onGetProductsCatalogErrorCallback = onErrorCallback;
-
-            BillingGetCatalogProducts(OnGetCatalogProductsSuccessCallback, OnGetCatalogProductsErrorCallback, currencyPictureSize.ToString());
-        }
-
-        [DllImport("__Internal")]
-        private static extern void BillingGetCatalogProducts(Action<string> successCallback, Action<string> errorCallback, string currencyPictureSize);
-
-        [MonoPInvokeCallback(typeof(Action<string>))]
-        private static void OnGetCatalogProductsSuccessCallback(string productsCatalogResponseJson)
-        {
-            if (YandexGamesSDK.CallbackLogging)
-                Debug.Log($"{nameof(Billing)}.{nameof(OnGetCatalogProductsSuccessCallback)} invoked, {nameof(productsCatalogResponseJson)} = {productsCatalogResponseJson}");
-
-            CatalogProductsResponse response = JsonUtility.FromJson<CatalogProductsResponse>(productsCatalogResponseJson);
-
-            s_onGetCatalogProductsSuccessCallback?.Invoke(response);
-        }
-
-        [MonoPInvokeCallback(typeof(Action<string>))]
-        private static void OnGetCatalogProductsErrorCallback(string errorMessage)
-        {
-            if (YandexGamesSDK.CallbackLogging)
-                Debug.Log($"{nameof(Billing)}.{nameof(OnGetCatalogProductsErrorCallback)} invoked, {nameof(errorMessage)} = {errorMessage}");
-
-            s_onGetProductsCatalogErrorCallback?.Invoke(errorMessage);
-        }
-        #endregion
-        
-        #region ConsumeProduct
-        private static Action s_onConsumeProductSuccessCallback;
-        private static Action<string> s_onConsumeProductErrorCallback;
-        
-        public static void ConsumeProduct(string purchasedProductToken, Action onSuccessCallback = null, Action<string> onErrorCallback = null)
-        {
-            s_onConsumeProductSuccessCallback = onSuccessCallback;
-            s_onConsumeProductErrorCallback = onErrorCallback;
-
-            BillingConsumeProduct(purchasedProductToken, OnConsumeProductSuccessCallback, OnConsumeProductErrorCallback);
-        }
-
-        [DllImport("__Internal")]
-        private static extern void BillingConsumeProduct(string purchasedProductToken, Action successCallback, Action<string> errorCallback);
-
-        [MonoPInvokeCallback(typeof(Action))]
-        private static void OnConsumeProductSuccessCallback()
-        {
-            if (YandexGamesSDK.CallbackLogging)
-                Debug.Log($"{nameof(Billing)}.{nameof(OnConsumeProductSuccessCallback)} invoked");
-
-            s_onConsumeProductSuccessCallback?.Invoke();
-        }
-
-        [MonoPInvokeCallback(typeof(Action<string>))]
-        private static void OnConsumeProductErrorCallback(string errorMessage)
-        {
-            if (YandexGamesSDK.CallbackLogging)
-                Debug.Log($"{nameof(Billing)}.{nameof(OnConsumeProductErrorCallback)} invoked, {nameof(errorMessage)} = {errorMessage}");
-
-            s_onConsumeProductErrorCallback?.Invoke(errorMessage);
-        }
-        #endregion
+        public static void ConsumeProduct(string purchasedProductToken, Action onSuccessCallback = null,
+            Action<string> onErrorCallback = null) =>
+            SdkRequests.Call(SdkOperation.Consume, _ => onSuccessCallback?.Invoke(), onErrorCallback, purchasedProductToken);
     }
 }

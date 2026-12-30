@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using UnityEngine.Scripting;
 
 namespace VervePlace.YandexGames
@@ -8,6 +8,9 @@ namespace VervePlace.YandexGames
     {
         [field: Preserve] 
         public int appID;
+
+        // Exact ID from the SDK, including leading zeroes. appID remains for existing callers.
+        [Preserve] public string appIDString;
 
         [field: Preserve] 
         public string title;

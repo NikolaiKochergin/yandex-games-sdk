@@ -1,43 +1,166 @@
 var yandexGamesLibrary = {
     $yandexGames: {
         isInitialized: false,
-        isInitializeCalled: false,
-        signed: undefined,
         sdk: undefined,
         playerAccount: undefined,
         pauseCallbackPtr: undefined,
-        playerAuthorizedCallbackPtr: undefined,
-        yandexGamesSdkInitialize: function (successCallbackPtr) {
-            if (yandexGames.isInitializeCalled)
+        paused: false,
+        selecting: false,
+        playerVersion: 0,
+        reviewRequested: false,
+        watchPlatform: function (callback) {
+            var _a, _b, _c;
+            (_a = yandexGames.detachPlatform) === null || _a === void 0 ? void 0 : _a.call(yandexGames);
+            if (!callback)
                 return;
-            yandexGames.isInitializeCalled = true;
-            yandexGames.signed = true;
-            var sdkScript = document.createElement('script');
-            sdkScript.src = '/sdk.js';
-            document.head.appendChild(sdkScript);
-            sdkScript.onload = function () {
-                YaGames.init().then(function (sdk) {
-                    yandexGames.sdk = sdk;
-                    var playerAccountInitializationPromise = sdk.getPlayer({ signed: yandexGames.signed })
-                        .then(function (playerAccount) {
-                        yandexGames.playerAccount = playerAccount;
-                    }).catch(function () {
-                        throw new Error('PlayerAccount failed to initialize.');
-                    });
-                    Promise.all([playerAccountInitializationPromise]).then(function () {
-                        yandexGames.sdk.on('game_api_pause', function () {
+            var sdk = yandexGames.sdk;
+            var names = sdk.EVENTS;
+            if (!names)
+                return;
+            var cleanup = [];
+            var listen = function (name, kind) {
+                if (!name)
+                    return;
+                var handler = function () {
+                    if (kind !== 2) {
+                        ++yandexGames.playerVersion;
+                        yandexGames.selecting = true;
+                    }
+                    {{{ makeDynCall('vi', 'callback') }}}(kind);
+                };
+                // Versions of the SDK expose either onEvent or on/off for named events.
+                var bus = sdk;
+                var release = typeof bus.on === 'function' ? bus.on(name, handler)
+                    : sdk.onEvent(name, handler);
+                cleanup.push(typeof release === 'function' ? function () { return release(); } : function () { var _a; return (_a = bus.off) === null || _a === void 0 ? void 0 : _a.call(bus, name, handler); });
+            };
+            yandexGames.detachPlatform = function () {
+                yandexGames.detachPlatform = undefined;
+                cleanup.forEach(function (remove) { return remove(); });
+            };
+            try {
+                listen(names.ACCOUNT_SELECTION_DIALOG_OPENED, 0);
+                listen(names.ACCOUNT_SELECTION_DIALOG_CLOSED, 1);
+                if ((_c = (_b = sdk.deviceInfo) === null || _b === void 0 ? void 0 : _b.isTV) === null || _c === void 0 ? void 0 : _c.call(_b))
+                    listen(names.HISTORY_BACK, 2);
+            }
+            catch (error) {
+                yandexGames.detachPlatform();
+                console.error('Platform events unavailable.', error);
+            }
+        },
+        gameInfo: function (game) {
+            var appIDString = String(game.appID);
+            var n = Number(appIDString);
+            // Avoid TypeScript's module-level __assign helper, which is not emitted into WebGL.
+            return { title: game.title, url: game.url, coverURL: game.coverURL, iconURL: game.iconURL, appIDString: appIDString, appID: Number.isInteger(n) && n > 0 && n <= 2147483647 ? n : 0 };
+        },
+        playerRequest: function (id, reply, run, timeoutMs, onTimeout) {
+            var version = yandexGames.playerVersion;
+            var checkPlayer = function () {
+                if (yandexGames.selecting || version !== yandexGames.playerVersion)
+                    throw Error('Player changed or selection in progress.');
+            };
+            yandexGames.request(id, reply, function (active) {
+                checkPlayer();
+                return run(function () { checkPlayer(); return active(); }).then(function (result) {
+                    checkPlayer();
+                    return result;
+                });
+            }, timeoutMs, onTimeout);
+        },
+        // Each one-shot response crosses the WebAssembly boundary exactly once.
+        request: function (id, callbackPtr, run, timeoutMs, onTimeout) {
+            if (timeoutMs === void 0) { timeoutMs = 15000; }
+            var pending = true;
+            var finish = function (failed, text) {
+                if (!pending)
+                    return;
+                pending = false;
+                clearTimeout(timer);
+                var ptr = yandexGames.allocateUnmanagedString(text);
+                try {
+                    {{{ makeDynCall('viii', 'callbackPtr') }}}(id, failed, ptr);
+                }
+                finally {
+                    _free(ptr);
+                }
+            };
+            var timer = setTimeout(function () {
+                try {
+                    onTimeout === null || onTimeout === void 0 ? void 0 : onTimeout();
+                }
+                finally {
+                    finish(1, 'SDK request timed out.');
+                }
+            }, timeoutMs);
+            Promise.resolve().then(function () { return run(function () { return pending; }); })
+                .then(function (value) { return JSON.stringify(value === undefined ? null : value); })
+                .then(function (text) { return finish(0, text); }, function (error) {
+                var message = error && (error.message || error.code);
+                finish(1, String(message || error || 'SDK request failed.'));
+            });
+        },
+        loadSdk: function (active) {
+            if (yandexGames.sdk)
+                return Promise.resolve(yandexGames.sdk);
+            var init = function () { return YaGames.init(); };
+            if (typeof YaGames !== 'undefined')
+                return init();
+            return new Promise(function (resolve, reject) {
+                var script = document.createElement('script');
+                script.src = '/sdk.js';
+                script.onload = function () {
+                    if (active())
+                        resolve();
+                    else
+                        script.remove();
+                };
+                script.onerror = function () {
+                    script.remove();
+                    reject(new Error('Failed to load /sdk.js'));
+                };
+                document.head.appendChild(script);
+            }).then(init);
+        },
+        yandexGamesSdkInitialize: function (id, callbackPtr) {
+            yandexGames.request(id, callbackPtr, function (active) {
+                if (yandexGames.isInitialized)
+                    return Promise.resolve();
+                return yandexGames.loadSdk(active).then(function (sdk) {
+                    if (!active())
+                        return;
+                    if (!yandexGames.sdk) {
+                        var pause = function () {
+                            yandexGames.paused = true;
                             if (yandexGames.pauseCallbackPtr !== undefined)
                                 {{{ makeDynCall('vi', 'yandexGames.pauseCallbackPtr') }}}(true);
-                        });
-                        yandexGames.sdk.on('game_api_resume', function () {
+                        };
+                        var resume = function () {
+                            yandexGames.paused = false;
                             if (yandexGames.pauseCallbackPtr !== undefined)
                                 {{{ makeDynCall('vi', 'yandexGames.pauseCallbackPtr') }}}(false);
-                        });
+                        };
+                        sdk.on('game_api_pause', pause);
+                        try {
+                            sdk.on('game_api_resume', resume);
+                        }
+                        catch (error) {
+                            sdk.off('game_api_pause', pause);
+                            throw error;
+                        }
+                        yandexGames.sdk = sdk;
+                    }
+                    return sdk.getPlayer().then(function (player) {
+                        if (!active())
+                            return;
+                        if (!player || typeof player.isAuthorized !== 'function')
+                            throw new Error('SDK returned an invalid player.');
+                        yandexGames.playerAccount = player;
                         yandexGames.isInitialized = true;
-                        {{{ makeDynCall('v', 'successCallbackPtr') }}}();
                     });
                 });
-            };
+            });
         },
         gameReady: function () {
             yandexGames.sdk.features.LoadingAPI.ready();
@@ -48,449 +171,397 @@ var yandexGamesLibrary = {
         gameStop: function () {
             yandexGames.sdk.features.GameplayAPI.stop();
         },
-        playerAccountAuthorize: function (successCallbackPtr, errorCallbackPtr) {
-            if (yandexGames.playerAccount.isAuthorized()) {
-                console.error('Already authorized.');
-                {{{ makeDynCall('v', 'successCallbackPtr') }}}();
-                return;
-            }
-            yandexGames.sdk.auth.openAuthDialog().then(function () {
-                yandexGames.sdk.getPlayer({ signed: yandexGames.signed }).then(function (playerAccount) {
-                    yandexGames.playerAccount = playerAccount;
-                    {{{ makeDynCall('v', 'successCallbackPtr') }}}();
-                    if (yandexGames.playerAccount.isAuthorized() && yandexGames.playerAuthorizedCallbackPtr !== undefined)
-                        {{{ makeDynCall('v', 'yandexGames.playerAuthorizedCallbackPtr') }}}();
-                }).catch(function (error) {
-                    console.error('Authorize failed to update playerAccount. Assuming authorization failed. Error was: ' + error.message);
-                    yandexGames.invokeErrorCallback(error, errorCallbackPtr);
+        playerAccountGetProfileData: function (pictureSize) {
+            var sdk = yandexGames.sdk;
+            var player = yandexGames.playerAccount;
+            var version = yandexGames.playerVersion;
+            if (yandexGames.selecting)
+                throw Error('Player selection in progress.');
+            var ids = player.isAuthorized()
+                ? Promise.resolve().then(function () { return sdk.isAvailableMethod('player.getIDsPerGame'); })
+                    .then(function (available) { return available ? player.getIDsPerGame() : []; })
+                    .catch(function () { return []; })
+                : Promise.resolve([]);
+            // The signed response may contain only a signature. Read the profile from
+            // the active Player, never replace it with an older concurrent response.
+            return Promise.all([sdk.getPlayer({ signed: true }), ids]).then(function (_a) {
+                var signed = _a[0], userIDsPerGame = _a[1];
+                if (version !== yandexGames.playerVersion || player !== yandexGames.playerAccount)
+                    throw new Error('Player changed during profile request.');
+                return {
+                    uniqueID: player.getUniqueID(),
+                    name: player.getName(),
+                    profilePicture: player.getPhoto(pictureSize),
+                    payingStatus: player.getPayingStatus(),
+                    userIDsPerGame: userIDsPerGame,
+                    signature: signed.signature,
+                };
+            });
+        },
+        // Values have already been copied out of the temporary WebAssembly buffers.
+        execute: function (op, value, option, active) {
+            var sdk = yandexGames.sdk;
+            var player = yandexGames.playerAccount;
+            var parse = function (input, limit) {
+                if (lengthBytesUTF8(input) > limit)
+                    throw Error('Payload exceeds SDK size limit.');
+                var obj = JSON.parse(input);
+                if (!obj || Array.isArray(obj) || typeof obj !== 'object')
+                    throw Error('Expected a JSON object.');
+                return obj;
+            };
+            var map = function (input) {
+                var _a = JSON.parse(input), keys = _a.keys, values = _a.values;
+                if (!Array.isArray(keys) || !Array.isArray(values) || keys.length !== values.length)
+                    throw Error('Invalid keys or values.');
+                var result = Object.create(null);
+                keys.forEach(function (key, index) {
+                    if (!key || typeof key !== 'string')
+                        throw Error('Invalid key.');
+                    result[key] = values[index];
                 });
-            }).catch(function (error) {
-                yandexGames.invokeErrorCallback(error, errorCallbackPtr);
-            });
-        },
-        playerAccountSetCloudSaveData: function (cloudSaveDataJson, flush, successCallbackPtr, errorCallbackPtr) {
-            var cloudSaveData;
-            try {
-                cloudSaveData = JSON.parse(cloudSaveDataJson);
-            }
-            catch (error) {
-                yandexGames.invokeErrorCallback(error, errorCallbackPtr);
-                return;
-            }
-            yandexGames.playerAccount.setData(cloudSaveData, flush).then(function () {
-                {{{ makeDynCall('v', 'successCallbackPtr') }}}();
-            }).catch(function (error) {
-                yandexGames.invokeErrorCallback(error, errorCallbackPtr);
-            });
-        },
-        playerAccountGetCloudSaveData: function (successCallbackPtr, errorCallbackPtr) {
-            var _this = this;
-            yandexGames.playerAccount.getData().then(function (cloudSaveData) {
-                var cloudSaveDataUnmanagedStringPtr = _this.allocateUnmanagedString(JSON.stringify(cloudSaveData));
-                {{{ makeDynCall('vi', 'successCallbackPtr') }}}(cloudSaveDataUnmanagedStringPtr);
-                _free(cloudSaveDataUnmanagedStringPtr);
-            }).catch(function (error) {
-                yandexGames.invokeErrorCallback(error, errorCallbackPtr);
-            });
-        },
-        playerAccountGetKeysCloudSaveData: function (keysJson, successCallbackPtr, errorCallbackPtr) {
-            var _this = this;
-            var keys;
-            try {
-                keys = JSON.parse(keysJson);
-            }
-            catch (error) {
-                yandexGames.invokeErrorCallback(error, errorCallbackPtr);
-                return;
-            }
-            var keysRequest = keys.keys.length === 0 ? undefined : keys.keys;
-            yandexGames.playerAccount.getData(keysRequest).then(function (data) {
-                var keysData = {
-                    keys: Object.keys(data),
-                    values: Object.keys(data).map(function (key) {
-                        return JSON.stringify(data[key]);
-                    }),
-                };
-                var keysDataUnmanagedStringPtr = _this.allocateUnmanagedString(JSON.stringify(keysData));
-                {{{ makeDynCall('vi', 'successCallbackPtr') }}}(keysDataUnmanagedStringPtr);
-                _free(keysDataUnmanagedStringPtr);
-            });
-        },
-        playerAccountSetStats: function (statsJson, successCallbackPtr, errorCallbackPtr) {
-            var stats = this.parseStatsInput(statsJson, errorCallbackPtr);
-            if (stats === null)
-                return;
-            yandexGames.playerAccount.setStats(stats).then(function () {
-                {{{ makeDynCall('v', 'successCallbackPtr') }}}();
-            }).catch(function (error) {
-                yandexGames.invokeErrorCallback(error, errorCallbackPtr);
-            });
-        },
-        playerAccountIncrementStats: function (statsJson, successCallbackPtr, errorCallbackPtr) {
-            var stats = this.parseStatsInput(statsJson, errorCallbackPtr);
-            if (stats === null)
-                return;
-            yandexGames.playerAccount.incrementStats(stats).then(function (result) {
-                var incrementedStats = {
-                    keys: Object.keys(result.stats),
-                    values: Object.keys(result.stats).map(function (key) { return result.stats[key]; }),
-                };
-                var incrementedStatsUnmanagedStringPtr = yandexGames.allocateUnmanagedString(JSON.stringify(incrementedStats));
-                {{{ makeDynCall('vi', 'successCallbackPtr') }}}(incrementedStatsUnmanagedStringPtr);
-                _free(incrementedStatsUnmanagedStringPtr);
-            }).catch(function (error) {
-                yandexGames.invokeErrorCallback(error, errorCallbackPtr);
-            });
-        },
-        playerAccountGetStats: function (keysJson, successCallbackPtr, errorCallbackPtr) {
-            var input = this.parseStatsInput(keysJson, errorCallbackPtr);
-            var keys = input === null ? undefined : Object.keys(input).length === 0 ? undefined : Object.keys(input);
-            yandexGames.playerAccount.getStats(keys).then(function (result) {
-                var stats = {
-                    keys: Object.keys(result),
-                    values: Object.keys(result).map(function (key) { return result[key] !== undefined ? result[key] : 0; }),
-                };
-                var statsUnmanagedStringPtr = yandexGames.allocateUnmanagedString(JSON.stringify(stats));
-                {{{ makeDynCall('vi', 'successCallbackPtr') }}}(statsUnmanagedStringPtr);
-                _free(statsUnmanagedStringPtr);
-            });
-        },
-        parseStatsInput: function (statsJson, errorCallbackPtr) {
-            var stats;
-            try {
-                stats = JSON.parse(statsJson);
-                return stats.keys.reduce(function (acc, key, index) {
-                    acc[key] = stats.values[index];
-                    return acc;
-                }, {});
-            }
-            catch (error) {
-                yandexGames.invokeErrorCallback(error, errorCallbackPtr);
-                return null;
-            }
-        },
-        playerAccountGetProfileData: function (successCallbackPtr, errorCallbackPtr, pictureSize) {
-            var _this = this;
-            yandexGames.sdk.getPlayer({ signed: yandexGames.signed }).then(function (playerAccount) {
-                yandexGames.playerAccount = playerAccount;
-                var personalInfo = {
-                    uniqueID: yandexGames.playerAccount.getUniqueID(),
-                    name: yandexGames.playerAccount.getName(),
-                    profilePicture: yandexGames.playerAccount.getPhoto(pictureSize),
-                    payingStatus: yandexGames.playerAccount.getPayingStatus(),
-                    userIDsPerGame: undefined,
-                    signature: playerAccount.signature,
-                };
-                if (yandexGames.playerAccount.isAuthorized()) {
-                    yandexGames.playerAccount.getIDsPerGame().then(function (ids) {
-                        personalInfo.userIDsPerGame = ids;
-                        var profileDataJson = JSON.stringify(personalInfo);
-                        var profileDataUnmanagedStringPtr = _this.allocateUnmanagedString(profileDataJson);
-                        {{{ makeDynCall('vi', 'successCallbackPtr') }}}(profileDataUnmanagedStringPtr);
-                        _free(profileDataUnmanagedStringPtr);
+                return result;
+            };
+            var pairs = function (data, json) {
+                if (json === void 0) { json = false; }
+                var keys = Object.keys(data);
+                return { keys: keys, values: keys.map(function (k) { return json ? JSON.stringify(data[k]) : data[k]; }) };
+            };
+            var selection = function () {
+                var keys = JSON.parse(value).keys;
+                if (!Array.isArray(keys))
+                    throw Error('Invalid selection.');
+                return keys.length ? keys : undefined;
+            };
+            switch (op) {
+                case 'SessionInit': return yandexGames.initSessions(value, option, active);
+                case 'SessionCommit': {
+                    // HTML5 commit takes the game object directly. The SDK supplies the id and timestamp.
+                    var payload_1 = option === 'map' ? map(value) : parse(value, 200 * 1024);
+                    if (option === 'map') {
+                        if (Object.keys(payload_1).some(function (key) { return typeof payload_1[key] !== 'string'; }))
+                            throw Error('Expected string payload values.');
+                        if (lengthBytesUTF8(JSON.stringify(payload_1)) > 200 * 1024)
+                            throw Error('Payload exceeds SDK size limit.');
+                    }
+                    var sessions = sdk.multiplayer.sessions;
+                    return Promise.resolve(sessions.commit(payload_1));
+                }
+                case 'SessionPush': {
+                    var meta_1 = JSON.parse(value);
+                    if (!['meta1', 'meta2', 'meta3'].some(function (key) { return Number.isFinite(meta_1[key]); }))
+                        throw Error('Session metadata required.');
+                    return Promise.resolve(sdk.multiplayer.sessions.push(meta_1)).then(function (result) {
+                        if (result && (result.status === 'error' || result.error))
+                            throw Error(result.error && result.error.message || 'Session upload failed.');
+                        return { status: result && result.status || 'ok', rawJson: JSON.stringify(result !== null && result !== void 0 ? result : null) };
                     });
                 }
-                else {
-                    var profileDataJson = JSON.stringify(personalInfo);
-                    var profileDataUnmanagedStringPtr = _this.allocateUnmanagedString(profileDataJson);
-                    {{{ makeDynCall('vi', 'successCallbackPtr') }}}(profileDataUnmanagedStringPtr);
-                    _free(profileDataUnmanagedStringPtr);
+                case 'RefreshPlayer': {
+                    var version_1 = yandexGames.playerVersion;
+                    return sdk.getPlayer().then(function (account) {
+                        if (!active() || version_1 !== yandexGames.playerVersion)
+                            throw Error('Player changed.');
+                        if (!account || typeof account.isAuthorized !== 'function')
+                            throw Error('Invalid player.');
+                        yandexGames.playerAccount = account;
+                        yandexGames.selecting = false;
+                    });
                 }
-            }).catch(function (error) {
-                yandexGames.invokeErrorCallback(error, errorCallbackPtr);
-            });
-        },
-        remoteConfigurationGetFlags: function (defaultFlagsJson, clientFeaturesJson, resultCallbackPtr, errorCallbackPtr) {
-            var defaultFlags;
-            try {
-                defaultFlags = JSON.parse(defaultFlagsJson);
-            }
-            catch (error) {
-                yandexGames.invokeErrorCallback(error, errorCallbackPtr);
-                return;
-            }
-            var clientFeatures;
-            try {
-                clientFeatures = JSON.parse(clientFeaturesJson);
-            }
-            catch (error) {
-                yandexGames.invokeErrorCallback(error, errorCallbackPtr);
-                return;
-            }
-            var params = {
-                defaultFlags: defaultFlags.keys.reduce(function (flag, key, i) {
-                    flag[key] = defaultFlags.values[i];
-                    return flag;
-                }, {}),
-                clientFeatures: clientFeatures.features,
-            };
-            yandexGames.sdk.getFlags(params).then(function (flags) {
-                defaultFlags = {
-                    keys: Object.keys(flags),
-                    values: Object.keys(flags).map(function (key) { return flags[key]; }),
-                };
-                var flagsUnmanagedStringPtr = yandexGames.allocateUnmanagedString(JSON.stringify(defaultFlags));
-                {{{ makeDynCall('vi', 'resultCallbackPtr') }}}(flagsUnmanagedStringPtr);
-                _free(flagsUnmanagedStringPtr);
-            });
-        },
-        interstitialAdShow: function (openCallbackPtr, closeCallbackPtr, errorCallbackPtr, offlineCallbackPtr) {
-            yandexGames.sdk.adv.showFullscreenAdv({
-                callbacks: {
-                    onOpen: function () {
-                        {{{ makeDynCall('v', 'openCallbackPtr') }}}();
-                    },
-                    onClose: function (wasShown) {
-                        {{{ makeDynCall('vi', 'closeCallbackPtr') }}}(wasShown);
-                    },
-                    onError: function (error) {
-                        yandexGames.invokeErrorCallback(error, errorCallbackPtr);
-                    },
-                    onOffline: function () {
-                        {{{ makeDynCall('v', 'offlineCallbackPtr') }}}();
-                    },
+                case 'Authorize':
+                    var beforeAuth_1 = yandexGames.playerVersion;
+                    if (player.isAuthorized())
+                        return Promise.resolve(false);
+                    return sdk.auth.openAuthDialog().then(function () { return sdk.getPlayer(); }).then(function (account) {
+                        if (!account.isAuthorized())
+                            throw Error('Authorization cancelled.');
+                        if (active() && beforeAuth_1 === yandexGames.playerVersion)
+                            yandexGames.playerAccount = account;
+                        return true;
+                    });
+                case 'Save': return player.setData(parse(value, 200 * 1024), option === 'flush');
+                case 'Load': return player.getData();
+                case 'Keys': return player.getData(selection()).then(function (data) { return pairs(data, true); });
+                case 'SetStats':
+                case 'Increment': {
+                    var stats = map(value);
+                    if (lengthBytesUTF8(JSON.stringify(stats)) > 10 * 1024)
+                        throw Error('Stats exceed 10 KB.');
+                    return op === 'SetStats' ? player.setStats(stats) :
+                        player.incrementStats(stats).then(function (result) { return pairs(result.stats && typeof result.stats === 'object' ? result.stats : result); });
                 }
-            });
-        },
-        rewardedAdShow: function (openCallbackPtr, rewardedCallbackPtr, closeCallbackPtr, errorCallbackPtr) {
-            yandexGames.sdk.adv.showRewardedVideo({
-                callbacks: {
-                    onOpen: function () {
-                        {{{ makeDynCall('v', 'openCallbackPtr') }}}();
-                    },
-                    onRewarded: function () {
-                        {{{ makeDynCall('v', 'rewardedCallbackPtr') }}}();
-                    },
-                    onClose: function () {
-                        {{{ makeDynCall('v', 'closeCallbackPtr') }}}();
-                    },
-                    onError: function (error) {
-                        yandexGames.invokeErrorCallback(error, errorCallbackPtr);
-                    },
+                case 'GetStats': return player.getStats(selection()).then(function (data) { return pairs(data); });
+                case 'Flags': {
+                    var features_1 = map(option);
+                    return sdk.getFlags({
+                        defaultFlags: map(value),
+                        clientFeatures: Object.keys(features_1).map(function (name) { return ({ name: name, value: features_1[name] }); }),
+                    }).then(function (flags) { return pairs(flags); });
                 }
-            });
-        },
-        stickyAdGetStatus: function (resultCallbackPtr) {
-            yandexGames.sdk.adv.getBannerAdvStatus().then(function (status) {
-                var reason = status.reason === undefined ? 'No reason' : status.reason;
-                var reasonUnmanagedStringPtr = yandexGames.allocateUnmanagedString(reason);
-                {{{ makeDynCall('vii', 'resultCallbackPtr') }}}(status.stickyAdvIsShowing, reasonUnmanagedStringPtr);
-            });
-        },
-        stickyAdShow: function () {
-            yandexGames.sdk.adv.showBannerAdv();
-        },
-        stickyAdHide: function () {
-            yandexGames.sdk.adv.hideBannerAdv();
-        },
-        warmupBilling: function (successCallbackPtr) {
-            yandexGames.sdk.getPayments({ signed: true }).then(function (result) {
-                {{{ makeDynCall('v', 'successCallbackPtr') }}}();
-            });
-        },
-        billingPurchaseProduct: function (productId, successCallbackPtr, errorCallbackPtr, developerPayload) {
-            yandexGames.sdk.payments.purchase({ id: productId, developerPayload: developerPayload }).then(function (purchaseResponse) {
-                var purchasedProductJson = JSON.stringify(purchaseResponse);
-                var purchasedProductJsonUnmanagedStringPtr = yandexGames.allocateUnmanagedString(purchasedProductJson);
-                {{{ makeDynCall('vi', 'successCallbackPtr') }}}(purchasedProductJsonUnmanagedStringPtr);
-                _free(purchasedProductJsonUnmanagedStringPtr);
-            }).catch(function (error) {
-                yandexGames.invokeErrorCallback(error, errorCallbackPtr);
-            });
-        },
-        billingGetPurchasedProducts: function (successCallbackPtr, errorCallbackPtr) {
-            yandexGames.sdk.payments.getPurchases().then(function (purchasesResponse) {
-                var purchasedProductsJson = JSON.stringify({ products: purchasesResponse, signature: purchasesResponse.signature });
-                var purchasedProductsJsonUnmanagedStringPtr = yandexGames.allocateUnmanagedString(purchasedProductsJson);
-                {{{ makeDynCall('vi', 'successCallbackPtr') }}}(purchasedProductsJsonUnmanagedStringPtr);
-                _free(purchasedProductsJsonUnmanagedStringPtr);
-            }).catch(function (error) {
-                yandexGames.invokeErrorCallback(error, errorCallbackPtr);
-            });
-        },
-        billingGetCatalogProducts: function (successCallbackPtr, errorCallbackPtr, currencyPictureSize) {
-            yandexGames.sdk.payments.getCatalog().then(function (productCatalogResponse) {
-                var products = [];
-                for (var catalogIterator = 0; catalogIterator < productCatalogResponse.length; catalogIterator++) {
-                    products[catalogIterator] = {
-                        id: productCatalogResponse[catalogIterator].id,
-                        title: productCatalogResponse[catalogIterator].title,
-                        description: productCatalogResponse[catalogIterator].description,
-                        imageURI: productCatalogResponse[catalogIterator].imageURI,
-                        price: productCatalogResponse[catalogIterator].price,
-                        priceValue: productCatalogResponse[catalogIterator].priceValue,
-                        priceCurrencyCode: productCatalogResponse[catalogIterator].priceCurrencyCode,
-                        priceCurrencyImage: "https:" + productCatalogResponse[catalogIterator].getPriceCurrencyImage(currencyPictureSize),
-                    };
+                case 'Warmup': return sdk.getPayments().then(function () { return undefined; });
+                case 'PurchaseSigned':
+                case 'PurchasesSigned': {
+                    var version_2 = yandexGames.playerVersion;
+                    return sdk.getPayments({ signed: true }).then(function (payments) {
+                        if (!active() || version_2 !== yandexGames.playerVersion)
+                            throw Error('Player changed or request expired.');
+                        return op === 'PurchaseSigned'
+                            ? payments.purchase({ id: value, developerPayload: option || undefined }) : payments.getPurchases();
+                    }).then(function (receipt) {
+                        if (typeof (receipt === null || receipt === void 0 ? void 0 : receipt.signature) !== 'string' || !receipt.signature)
+                            throw Error('Missing signed purchase response.');
+                        return { signature: receipt.signature };
+                    });
                 }
-                var productCatalogJson = JSON.stringify({ products: products });
-                var productCatalogJsonUnmanagedStringPtr = yandexGames.allocateUnmanagedString(productCatalogJson);
-                {{{ makeDynCall('vi', 'successCallbackPtr') }}}(productCatalogJsonUnmanagedStringPtr);
-                _free(productCatalogJsonUnmanagedStringPtr);
-            }).catch(function (error) {
-                yandexGames.invokeErrorCallback(error, errorCallbackPtr);
-            });
-        },
-        billingConsumeProduct: function (purchasedProductToken, successCallbackPtr, errorCallbackPtr) {
-            yandexGames.sdk.payments.consumePurchase(purchasedProductToken).then(function () {
-                {{{ makeDynCall('v', 'successCallbackPtr') }}}();
-            }).catch(function (error) {
-                yandexGames.invokeErrorCallback(error, errorCallbackPtr);
-            });
-        },
-        leaderboardGetDescription: function (leaderboardName, successCallbackPtr, errorCallbackPtr) {
-            var _this = this;
-            yandexGames.sdk.leaderboards.getDescription(leaderboardName)
-                .then(function (leaderboard) {
-                var description = {
-                    appID: leaderboard.appID,
-                    default: leaderboard.default,
-                    description: {
-                        invert_sort_order: leaderboard.description.invert_sort_order,
-                        score_format: {
-                            options: {
-                                decimal_offset: leaderboard.description.score_format.options.decimal_offset,
-                            },
-                        },
-                        type: leaderboard.description.type,
-                    },
-                    technicalName: leaderboard.name,
-                    title: Object.keys(leaderboard.title).map(function (locale) { return ({ locale: locale, name: leaderboard.title[locale] }); }),
-                };
-                var descriptionJson = JSON.stringify(description);
-                var descriptionUnmanagedStringPtr = _this.allocateUnmanagedString(descriptionJson);
-                {{{ makeDynCall('vi', 'successCallbackPtr') }}}(descriptionUnmanagedStringPtr);
-                _free(descriptionUnmanagedStringPtr);
-            }).catch(function (error) {
-                yandexGames.invokeErrorCallback(error, errorCallbackPtr);
-            });
-        },
-        leaderboardSetScore: function (leaderboardName, score, successCallbackPtr, errorCallbackPtr, extraData) {
-            var _this = this;
-            if (this.invokeErrorCallbackIfNotAuthorized(errorCallbackPtr)) {
-                console.error('leaderboardSetScore requires authorization.');
-                return;
-            }
-            yandexGames.sdk.leaderboards.setScore(leaderboardName, score, extraData).then(function () {
-                {{{ makeDynCall('v', 'successCallbackPtr') }}}();
-            }).catch(function (error) {
-                _this.invokeErrorCallback(error, errorCallbackPtr);
-            });
-        },
-        leaderboardGetPlayerEntry: function (leaderboardName, successCallbackPtr, errorCallbackPtr, pictureSize) {
-            var _this = this;
-            if (this.invokeErrorCallbackIfNotAuthorized(errorCallbackPtr)) {
-                console.error('leaderboardGetPlayerEntry requires authorization.');
-                return;
-            }
-            yandexGames.sdk.leaderboards.getPlayerEntry(leaderboardName).then(function (response) {
-                var entry = {
-                    score: response.score,
-                    extraData: response.extraData,
-                    rank: response.rank,
-                    player: {
-                        profilePicture: response.player.getAvatarSrc(pictureSize),
-                        profilePictureSrcSet: response.player.getAvatarSrcSet(pictureSize),
-                        lang: response.player.lang,
-                        publicName: response.player.publicName,
-                        scopePermissions: {
-                            avatar: response.player.scopePermissions.avatar,
-                            public_Name: response.player.scopePermissions.public_name,
-                        },
-                        uniqueID: response.player.uniqueID,
-                    },
-                    formattedScore: response.formattedScore,
-                };
-                var entryJson = JSON.stringify(entry);
-                var entryJsonUnmanagedStringPtr = _this.allocateUnmanagedString(entryJson);
-                {{{ makeDynCall('vi', 'successCallbackPtr') }}}(entryJsonUnmanagedStringPtr);
-                _free(entryJsonUnmanagedStringPtr);
-            }).catch(function (error) {
-                if (error.code === 'LEADERBOARD_PLAYER_NOT_PRESENT') {
-                    var nullUnmanagedStringPtr = yandexGames.allocateUnmanagedString('null');
-                    {{{ makeDynCall('vi', 'successCallbackPtr') }}}(nullUnmanagedStringPtr);
-                    _free(nullUnmanagedStringPtr);
-                }
-                else {
-                    yandexGames.invokeErrorCallback(error, errorCallbackPtr);
-                }
-            });
-        },
-        leaderboardGetEntries: function (leaderboardName, successCallbackPtr, errorCallbackPtr, topPlayersCount, competingPlayersCount, includeSelf, pictureSize) {
-            if (!yandexGames.playerAccount.isAuthorized())
-                includeSelf = false;
-            yandexGames.sdk.leaderboards.getEntries(leaderboardName, {
-                includeUser: includeSelf, quantityAround: competingPlayersCount, quantityTop: topPlayersCount
-            }).then(function (response) {
-                var leaderboard = {
-                    appID: response.leaderboard.appID,
-                    default: response.leaderboard.default,
-                    description: {
-                        invert_sort_order: response.leaderboard.description.invert_sort_order,
-                        score_format: {
-                            options: {
-                                decimal_offset: response.leaderboard.description.score_format.options.decimal_offset,
-                            },
-                        },
-                        type: response.leaderboard.description.type,
-                    },
-                    technicalName: response.leaderboard.name,
-                    title: Object.keys(response.leaderboard.title).map(function (locale) { return ({ locale: locale, name: response.leaderboard.title[locale] }); }),
-                };
-                var leaderboardEntries = {
-                    leaderboard: leaderboard,
-                    ranges: response.ranges,
-                    userRank: response.userRank,
-                    entries: response.entries.map(function (entry) {
-                        return ({
-                            score: entry.score,
-                            extraData: entry.extraData,
-                            rank: entry.rank,
-                            player: {
-                                profilePicture: entry.player.getAvatarSrc(pictureSize),
-                                profilePictureSrcSet: entry.player.getAvatarSrcSet(pictureSize),
-                                lang: entry.player.lang,
-                                publicName: entry.player.publicName,
-                                scopePermissions: {
-                                    avatar: entry.player.scopePermissions.avatar,
-                                    public_name: entry.player.scopePermissions.public_name,
-                                },
-                                uniqueID: entry.player.uniqueID,
-                            },
-                            formattedScore: entry.formattedScore,
-                        });
+                case 'Purchase': return sdk.payments.purchase({ id: value, developerPayload: option || undefined }).then(function (product) {
+                    if (!(product === null || product === void 0 ? void 0 : product.purchaseToken) || !product.productID)
+                        throw Error('Invalid client purchase response.');
+                    return product;
+                });
+                case 'Consume': return sdk.payments.consumePurchase(value);
+                case 'Purchases': return sdk.payments.getPurchases().then(function (products) {
+                    if (!Array.isArray(products) || products.some(function (p) { return !(p === null || p === void 0 ? void 0 : p.productID) || !p.purchaseToken; }))
+                        throw Error('Invalid client purchases response.');
+                    return { products: products };
+                });
+                case 'Catalog': return sdk.payments.getCatalog().then(function (products) { return ({
+                    products: products.map(function (product) {
+                        var image = product.getPriceCurrencyImage(value);
+                        return {
+                            id: product.id, title: product.title, description: product.description,
+                            imageURI: product.imageURI, price: product.price, priceValue: product.priceValue,
+                            priceCurrencyCode: product.priceCurrencyCode,
+                            priceCurrencyImage: image.indexOf('//') === 0 ? 'https:' + image : image,
+                        };
                     }),
+                }); });
+                case 'StickyStatus': return sdk.adv.getBannerAdvStatus();
+                case 'StickyShow': return sdk.adv.showBannerAdv().then(function (result) {
+                    return result.reason ? { stickyAdvIsShowing: false, reason: result.reason } : sdk.adv.getBannerAdvStatus();
+                });
+                case 'StickyHide': return sdk.adv.hideBannerAdv();
+                case 'CanReview': return yandexGames.reviewRequested
+                    ? Promise.resolve({ value: false, reason: 'REVIEW_ALREADY_REQUESTED' }) : sdk.feedback.canReview();
+                case 'Review': return sdk.feedback.canReview().then(function (status) {
+                    if (!status.value)
+                        throw Error(status.reason || 'Review unavailable.');
+                    if (!active())
+                        return false;
+                    if (yandexGames.reviewRequested)
+                        throw Error('REVIEW_ALREADY_REQUESTED');
+                    yandexGames.reviewRequested = true;
+                    return sdk.feedback.requestReview().then(function (result) { return result.feedbackSent; });
+                });
+                case 'CanShortcut': return sdk.shortcut.canShowPrompt().then(function (result) { return result.canShow; });
+                case 'Shortcut': return sdk.shortcut.showPrompt().then(function (result) { return result.outcome === 'accepted'; });
+                case 'Fullscreen': {
+                    var enabled_1 = value === 'on';
+                    var screen_1 = sdk.screen.fullscreen;
+                    if ((screen_1.status === 'on') === enabled_1)
+                        return Promise.resolve(enabled_1);
+                    return (enabled_1 ? screen_1.request() : screen_1.exit()).then(function () { return enabled_1; });
+                }
+                case 'Clipboard': return Promise.resolve(sdk.clipboard.writeText(value));
+                case 'Games': return sdk.features.GamesAPI.getAllGames().then(function (result) { return ({
+                    developerURL: result.developerURL, games: result.games.map(function (game) { return yandexGames.gameInfo(game); }),
+                }); });
+                case 'Game': return sdk.features.GamesAPI.getGameByID(Number(value)).then(function (result) {
+                    return result.isAvailable && result.game ? { isAvailable: true, game: yandexGames.gameInfo(result.game) }
+                        : { isAvailable: false };
+                });
+                default: throw Error('Unsupported SDK operation: ' + op);
+            }
+        },
+        // Codes match AdEvent in C#. Each callback carries the original display id.
+        showAd: function (id, callbackPtr, rewarded) {
+            var emit = function (kind, message) {
+                if (message === void 0) { message = ''; }
+                var ptr = yandexGames.allocateUnmanagedString(message);
+                try {
+                    {{{ makeDynCall('viii', 'callbackPtr') }}}(id, kind, ptr);
+                }
+                finally {
+                    _free(ptr);
+                }
+            };
+            var onOpen = function () { return emit(0); };
+            var onError = function (error) { return emit(4, String(error && error.message || error || 'Ad failed.')); };
+            try {
+                yandexGames.throwIfSdkNotInitialized();
+                if (rewarded) {
+                    yandexGames.sdk.adv.showRewardedVideo({ callbacks: {
+                            onOpen: onOpen,
+                            onError: onError,
+                            onRewarded: function () { return emit(1); }, onClose: function () { return emit(2); },
+                        } });
+                }
+                else {
+                    yandexGames.sdk.adv.showFullscreenAdv({ callbacks: {
+                            onOpen: onOpen,
+                            onError: onError,
+                            onOffline: function () { return emit(5); }, onClose: function (shown) { return emit(shown ? 3 : 2); },
+                        } });
+                }
+            }
+            catch (error) {
+                onError(error);
+            }
+        },
+        leaderboardDescription: function (leaderboard) {
+            var _a, _b;
+            var source = leaderboard.description || {};
+            var format = source.score_format;
+            var rawType = (format === null || format === void 0 ? void 0 : format.type) || source.type || '';
+            var type = rawType === 'numberic' ? 'numeric' : rawType;
+            var ascending = source.sort_order === 'ASC' ||
+                (source.sort_order !== 'DESC' && source.invert_sort_order === true);
+            return {
+                appID: leaderboard.appID,
+                default: leaderboard.default,
+                description: {
+                    type: type, // compatibility with the original C# field
+                    score_format: { type: type, options: { decimal_offset: (_b = (_a = format === null || format === void 0 ? void 0 : format.options) === null || _a === void 0 ? void 0 : _a.decimal_offset) !== null && _b !== void 0 ? _b : 0 } },
+                    sort_order: ascending ? 'ASC' : 'DESC',
+                    invert_sort_order: ascending,
+                },
+                technicalName: leaderboard.name,
+                title: Object.keys(leaderboard.title).map(function (locale) { return ({ locale: locale, name: leaderboard.title[locale] }); }),
+            };
+        },
+        leaderboardFailure: function (error) {
+            var _a;
+            // Some SDK versions also report the very same failure to the Unity loader.
+            // Always propagate it to the request callback, even without VerveTemplate.
+            var failure = error;
+            if ((failure === null || failure === void 0 ? void 0 : failure.stack) && /^404(?:\s|$)/.test(failure.message) && typeof Module !== 'undefined') {
+                (_a = Module['onYandexLeaderboardNotFound']) === null || _a === void 0 ? void 0 : _a.call(Module, failure);
+            }
+            throw error;
+        },
+        leaderboardEntry: function (entry, size) {
+            var player = entry.player;
+            return {
+                score: entry.score, extraData: entry.extraData, rank: entry.rank,
+                formattedScore: entry.formattedScore,
+                player: {
+                    profilePicture: player.getAvatarSrc(size),
+                    profilePictureSrcSet: player.getAvatarSrcSet(size),
+                    lang: player.lang,
+                    publicName: player.publicName,
+                    scopePermissions: {
+                        avatar: player.scopePermissions.avatar,
+                        public_Name: player.scopePermissions.public_name,
+                    },
+                    uniqueID: player.uniqueID,
+                },
+            };
+        },
+        sessionCallback: 0,
+        // The HTML5 manual uses timeline/payload. @types/ysdk 1.2 also describes transactions/data.
+        sessionMoves: function (moves) {
+            if (!Array.isArray(moves))
+                throw Error('Invalid multiplayer timeline.');
+            return moves.map(function (item) {
+                var _a;
+                if (!item || !Number.isFinite(item.time) || item.time < 0)
+                    throw Error('Invalid transaction time.');
+                var data = 'payload' in item ? item.payload : item.data;
+                // Preserve the original JSON for Read<T>. Older clients also wrote numeric/boolean fields.
+                var keys = data && typeof data === 'object' && !Array.isArray(data)
+                    ? Object.keys(data).filter(function (key) { return ['string', 'number', 'boolean'].indexOf(typeof data[key]) >= 0; }) : [];
+                return {
+                    id: String((_a = item.id) !== null && _a !== void 0 ? _a : ''), time: Math.floor(item.time),
+                    fields: { keys: keys, values: keys.map(function (key) { return String(data[key]); }) },
+                    payloadJson: data === undefined ? '' : JSON.stringify(data), hasPayload: data !== undefined,
                 };
-                var entriesJson = JSON.stringify(leaderboardEntries);
-                var entriesUnmanagedStringPtr = yandexGames.allocateUnmanagedString(entriesJson);
-                {{{ makeDynCall('vi', 'successCallbackPtr') }}}(entriesUnmanagedStringPtr);
-                _free(entriesUnmanagedStringPtr);
-            }).catch(function (error) {
-                yandexGames.invokeErrorCallback(error, errorCallbackPtr);
             });
         },
-        feedbackCanReview: function (resultCallbackPtr) {
-            yandexGames.sdk.feedback.canReview().then(function (result) {
-                var reason = result.reason === undefined ? 'No reason' : result.reason;
-                var reasonUnmanagedStringPtr = yandexGames.allocateUnmanagedString(reason);
-                {{{ makeDynCall('vii', 'resultCallbackPtr') }}}(result.value, reasonUnmanagedStringPtr);
-                _free(reasonUnmanagedStringPtr);
-            });
-        },
-        feedbackRequestReview: function (resultCallbackPtr) {
-            yandexGames.sdk.feedback.requestReview().then(function (result) {
-                {{{ makeDynCall('vi', 'resultCallbackPtr') }}}(result);
-            });
-        },
-        shortcutCanShowPrompt: function (resultCallbackPtr) {
-            yandexGames.sdk.shortcut.canShowPrompt().then(function (prompt) {
-                {{{ makeDynCall('vi', 'resultCallbackPtr') }}}(prompt.canShow);
-            });
-        },
-        shortcutShowPrompt: function (resultCallbackPtr) {
-            yandexGames.sdk.shortcut.showPrompt().then(function (result) {
-                {{{ makeDynCall('vi', 'resultCallbackPtr') }}}(result.outcome === 'accepted');
-            });
+        initSessions: function (value, fields, active) {
+            var _a;
+            var sdk = yandexGames.sdk;
+            var options = JSON.parse(value);
+            if (!Number.isInteger(options.count) || options.count < 0 || options.count > 10)
+                throw Error('Expected 0 to 10 sessions.');
+            // JsonUtility serializes null inline classes as default ranges. Keep only supplied keys.
+            var meta = {};
+            for (var _i = 0, _b = fields.split(''); _i < _b.length; _i++) {
+                var n = _b[_i];
+                var key = 'meta' + n;
+                var range = options.meta[key];
+                if (!range || !Number.isFinite(range.min) || !Number.isFinite(range.max) || range.min > range.max)
+                    throw Error('Invalid session range.');
+                meta[key] = range;
+            }
+            if (options.count && fields)
+                options.meta = meta;
+            else {
+                delete options.count;
+                delete options.meta;
+            }
+            if (!options.maxOpponentTurnTime)
+                delete options.maxOpponentTurnTime;
+            (_a = yandexGames.detachSessions) === null || _a === void 0 ? void 0 : _a.call(yandexGames);
+            var bus = sdk;
+            var send = function (kind, data) {
+                var callback = yandexGames.sessionCallback;
+                if (!callback || yandexGames.detachSessions !== detach)
+                    return;
+                var ptr = yandexGames.allocateUnmanagedString(JSON.stringify(data));
+                try {
+                    {{{ makeDynCall('vii', 'callback') }}}(kind, ptr);
+                }
+                finally {
+                    _free(ptr);
+                }
+            };
+            var transaction = function (event) {
+                try {
+                    send(0, { opponentId: String(event.opponentId), transactions: yandexGames.sessionMoves(event.transactions) });
+                }
+                catch (_a) {
+                    send(2, { message: 'Invalid multiplayer transaction.' });
+                }
+            };
+            // The HTML5 draft sends {opponentId}. Also accept the bare ID from the SDK example.
+            var finish = function (event) {
+                var opponentId = typeof event === 'string' ? event : event === null || event === void 0 ? void 0 : event.opponentId;
+                if (typeof opponentId !== 'string' || !opponentId)
+                    return send(2, { message: 'Invalid multiplayer finish.' });
+                send(1, { opponentId: opponentId });
+            };
+            var detach = function () {
+                if (yandexGames.detachSessions !== detach)
+                    return;
+                yandexGames.detachSessions = undefined;
+                bus.off('multiplayer-sessions-transaction', transaction);
+                bus.off('multiplayer-sessions-finish', finish);
+            };
+            return Promise.resolve().then(function () {
+                if (options.isEventBased && options.count) {
+                    yandexGames.detachSessions = detach;
+                    bus.on('multiplayer-sessions-transaction', transaction);
+                    bus.on('multiplayer-sessions-finish', finish);
+                }
+                return sdk.multiplayer.sessions.init(options);
+            }).then(function (rows) {
+                if (!active()) {
+                    detach();
+                    return;
+                }
+                if (!Array.isArray(rows) || rows.length > 10)
+                    throw Error('Invalid multiplayer sessions.');
+                return { opponents: rows.map(function (row) {
+                        var _a, _b;
+                        if (!row || row.id == null)
+                            throw Error('Missing multiplayer session ID.');
+                        var meta = row.meta || {};
+                        return {
+                            id: String(row.id), player: row.player,
+                            meta: { meta1: meta.meta1, meta2: meta.meta2, meta3: meta.meta3, hasMeta1: meta.meta1 != null, hasMeta2: meta.meta2 != null, hasMeta3: meta.meta3 != null },
+                            timeline: yandexGames.sessionMoves((_b = (_a = row.timeline) !== null && _a !== void 0 ? _a : row.transactions) !== null && _b !== void 0 ? _b : []),
+                        };
+                    }) };
+            }).catch(function (error) { detach(); throw error; });
         },
         getYandexGamesSdkEnvironment: function () {
             var environmentJson = JSON.stringify(yandexGames.sdk.environment);
@@ -500,56 +571,8 @@ var yandexGamesLibrary = {
             var serverTime = yandexGames.sdk.serverTime().toString();
             return yandexGames.allocateUnmanagedString(serverTime);
         },
-        gamesAPIGetAllGames: function (successCallbackPtr, errorCallbackPtr) {
-            yandexGames.sdk.features.GamesAPI.getAllGames().then(function (response) {
-                var responseJson = JSON.stringify(response);
-                var responseUnmanagedStringPtr = yandexGames.allocateUnmanagedString(responseJson);
-                {{{ makeDynCall('vi', 'successCallbackPtr') }}}(responseUnmanagedStringPtr);
-                _free(responseUnmanagedStringPtr);
-            }).catch(function (error) {
-                yandexGames.invokeErrorCallback(error, errorCallbackPtr);
-            });
-        },
-        gamesAPIGetGameByID: function (gameId, successCallbackPtr, errorCallbackPtr) {
-            yandexGames.sdk.features.GamesAPI.getGameByID(gameId).then(function (response) {
-                var responseJson = JSON.stringify(response);
-                var responseUnmanagedStringPtr = yandexGames.allocateUnmanagedString(responseJson);
-                {{{ makeDynCall('vi', 'successCallbackPtr') }}}(responseUnmanagedStringPtr);
-                _free(responseUnmanagedStringPtr);
-            }).catch(function (error) {
-                yandexGames.invokeErrorCallback(error, errorCallbackPtr);
-            });
-        },
         screenIsFullscreen: function () {
             return yandexGames.sdk.screen.fullscreen.status === 'on';
-        },
-        setFullscreen: function (isFullscreen, successCallbackPtr, errorCallbackPtr) {
-            if (isFullscreen === yandexGames.screenIsFullscreen())
-                return;
-            if (isFullscreen)
-                yandexGames.sdk.screen.fullscreen.request().then(function () {
-                    {{{ makeDynCall('vi', 'successCallbackPtr') }}}(isFullscreen);
-                }).catch(function (error) {
-                    yandexGames.invokeErrorCallback(error, errorCallbackPtr);
-                });
-            else
-                yandexGames.sdk.screen.fullscreen.exit().then(function () {
-                    {{{ makeDynCall('vi', 'successCallbackPtr') }}}(isFullscreen);
-                }).catch(function (error) {
-                    yandexGames.invokeErrorCallback(error, errorCallbackPtr);
-                });
-        },
-        clipboardWrite: function (clipboardText) {
-            yandexGames.sdk.clipboard.writeText(clipboardText);
-        },
-        clipboardRead: function (successCallbackPtr, errorCallbackPtr) {
-            navigator.clipboard.readText().then(function (clipboardText) {
-                var clipboardTextUnmanagedStringPtr = yandexGames.allocateUnmanagedString(clipboardText);
-                {{{ makeDynCall('vi', 'successCallbackPtr') }}}(clipboardTextUnmanagedStringPtr);
-                _free(clipboardTextUnmanagedStringPtr);
-            }).catch(function (error) {
-                yandexGames.invokeErrorCallback(error, errorCallbackPtr);
-            });
         },
         getDeviceInfo: function () {
             var deviceInfo = {
@@ -566,40 +589,6 @@ var yandexGamesLibrary = {
             if (!this.isInitialized)
                 throw new Error('SDK is not initialized. Invoke YandexGamesSdk.Initialize() coroutine and wait for it to finish.');
         },
-        invokeErrorCallback: function (error, errorCallbackPtr) {
-            var errorMessage;
-            if (error instanceof Error) {
-                errorMessage = error.message;
-                if (errorMessage === null) {
-                    errorMessage = 'SDK API thrown an error with null message.';
-                }
-                if (errorMessage === undefined) {
-                    errorMessage = 'SDK API thrown an error with undefined message.';
-                }
-            }
-            else if (typeof error === 'string') {
-                errorMessage = error;
-            }
-            else if (error) {
-                errorMessage = 'SDK API thrown an unexpected type as error: ' + JSON.stringify(error);
-            }
-            else if (error === null) {
-                errorMessage = 'SDK API thrown a null as error.';
-            }
-            else {
-                errorMessage = 'SDK API thrown an undefined as error.';
-            }
-            var errorUnmanagedStringPtr = this.allocateUnmanagedString(errorMessage);
-            {{{ makeDynCall('vi', 'errorCallbackPtr') }}}(errorUnmanagedStringPtr);
-            _free(errorUnmanagedStringPtr);
-        },
-        invokeErrorCallbackIfNotAuthorized: function (errorCallbackPtr) {
-            if (!yandexGames.playerAccount.isAuthorized()) {
-                this.invokeErrorCallback(new Error('Needs authorization.'), errorCallbackPtr);
-                return true;
-            }
-            return false;
-        },
         allocateUnmanagedString: function (string) {
             var stringBufferSize = lengthBytesUTF8(string) + 1;
             var stringBufferPtr = _malloc(stringBufferSize);
@@ -607,11 +596,8 @@ var yandexGamesLibrary = {
             return stringBufferPtr;
         },
     },
-    YandexGamesSdkInitialize: function (successCallbackPtr) {
-        yandexGames.yandexGamesSdkInitialize(successCallbackPtr);
-    },
-    GetYandexGamesSdkIsInitialized: function () {
-        return yandexGames.isInitialized;
+    YandexGamesSdkInitialize: function (id, callbackPtr) {
+        yandexGames.yandexGamesSdkInitialize(id, callbackPtr);
     },
     YandexGamesSdkGameReady: function () {
         yandexGames.throwIfSdkNotInitialized();
@@ -627,150 +613,106 @@ var yandexGamesLibrary = {
     },
     AddGamePauseListener: function (gamePausedCallbackPtr) {
         yandexGames.pauseCallbackPtr = gamePausedCallbackPtr;
+        if (yandexGames.paused)
+            {{{ makeDynCall('vi', 'gamePausedCallbackPtr') }}}(true);
     },
-    AddAccountSelectionOpenDialogListener: function (accountSelectionDialogOpenedCallbackPtr) {
-        console.log("It may be implemented later.");
-    },
-    AddAccountSelectionCloseDialogListener: function (accountSelectionDialogClosedCallbackPtr) {
-        console.log("It may be implemented later.");
-    },
-    PlayerAccountAuthorize: function (successCallbackPtr, errorCallbackPtr) {
-        yandexGames.throwIfSdkNotInitialized();
-        yandexGames.playerAccountAuthorize(successCallbackPtr, errorCallbackPtr);
+    RegisterPlatformEvents: function (callback) {
+        yandexGames.watchPlatform(callback);
     },
     GetPlayerAccountIsAuthorized: function () {
-        yandexGames.throwIfSdkNotInitialized();
-        return yandexGames.playerAccount.isAuthorized();
-    },
-    AddPlayerAuthorizationListener: function (playerAuthorizedCallbackPtr) {
-        yandexGames.playerAuthorizedCallbackPtr = playerAuthorizedCallbackPtr;
-    },
-    AddHistoryBackEventListener: function (historyCallbackPtr) {
-        console.log("It may be implemented later.");
+        return yandexGames.isInitialized && !yandexGames.selecting && yandexGames.playerAccount.isAuthorized();
     },
     DispatchExitEvent: function () {
-        console.log("It may be implemented later.");
+        var _a, _b, _c;
+        var sdk = yandexGames.sdk;
+        if (((_b = (_a = sdk === null || sdk === void 0 ? void 0 : sdk.deviceInfo) === null || _a === void 0 ? void 0 : _a.isTV) === null || _b === void 0 ? void 0 : _b.call(_a)) && ((_c = sdk.EVENTS) === null || _c === void 0 ? void 0 : _c.EXIT))
+            Promise.resolve().then(function () { return sdk.dispatchEvent(sdk.EVENTS.EXIT); }).catch(function () { return console.error('Exit failed.'); });
     },
-    PlayerAccountSetCloudSaveData: function (cloudSaveDataJsonPtr, flush, successCallbackPtr, errorCallbackPtr) {
-        var cloudSaveDataJson = UTF8ToString(cloudSaveDataJsonPtr);
-        yandexGames.playerAccountSetCloudSaveData(cloudSaveDataJson, !!flush, successCallbackPtr, errorCallbackPtr);
+    SdkCall: function (id, reply, operationPtr, valuePtr, optionPtr) {
+        var operation = UTF8ToString(operationPtr);
+        var value = UTF8ToString(valuePtr);
+        var option = UTF8ToString(optionPtr);
+        var interactive = ['Authorize', 'Purchase', 'PurchaseSigned', 'Review', 'Shortcut'].indexOf(operation) !== -1;
+        var scoped = ['Save', 'Load', 'Keys', 'SetStats', 'Increment', 'GetStats', 'Purchase', 'Purchases',
+            'PurchaseSigned', 'PurchasesSigned', 'Consume', 'SessionInit', 'SessionCommit', 'SessionPush'].indexOf(operation) >= 0;
+        var request = scoped ? yandexGames.playerRequest : yandexGames.request;
+        request(id, reply, function (active) {
+            yandexGames.throwIfSdkNotInitialized();
+            return Promise.resolve(yandexGames.execute(operation, value, option, active));
+        }, interactive ? 300000 : 15000, operation === 'SessionInit' ? function () { var _a; return (_a = yandexGames.detachSessions) === null || _a === void 0 ? void 0 : _a.call(yandexGames); } : undefined);
     },
-    PlayerAccountGetCloudSaveData: function (successCallbackPtr, errorCallbackPtr) {
-        yandexGames.playerAccountGetCloudSaveData(successCallbackPtr, errorCallbackPtr);
+    ShowSdkAd: function (id, callbackPtr, rewarded) {
+        yandexGames.showAd(id, callbackPtr, !!rewarded);
     },
-    PlayerAccountGetKeysCloudSaveData: function (keysJsonPtr, successCallbackPtr, errorCallbackPtr) {
-        var keysJson = UTF8ToString(keysJsonPtr);
-        yandexGames.playerAccountGetKeysCloudSaveData(keysJson, successCallbackPtr, errorCallbackPtr);
+    PlayerAccountGetProfileData: function (id, callbackPtr, pictureSizePtr) {
+        var size = UTF8ToString(pictureSizePtr);
+        yandexGames.playerRequest(id, callbackPtr, function () {
+            yandexGames.throwIfSdkNotInitialized();
+            return yandexGames.playerAccountGetProfileData(size);
+        });
     },
-    PlayerAccountSetStats: function (statsJsonPtr, successCallbackPtr, errorCallbackPtr) {
-        var statsJson = UTF8ToString(statsJsonPtr);
-        yandexGames.playerAccountSetStats(statsJson, successCallbackPtr, errorCallbackPtr);
+    LeaderboardGetDescription: function (id, callbackPtr, namePtr) {
+        var name = UTF8ToString(namePtr);
+        yandexGames.request(id, callbackPtr, function () {
+            yandexGames.throwIfSdkNotInitialized();
+            return yandexGames.sdk.leaderboards.getDescription(name)
+                .then(yandexGames.leaderboardDescription, yandexGames.leaderboardFailure);
+        });
     },
-    PlayerAccountIncrementStats: function (statsJsonPtr, successCallbackPtr, errorCallbackPtr) {
-        var statsJson = UTF8ToString(statsJsonPtr);
-        yandexGames.playerAccountIncrementStats(statsJson, successCallbackPtr, errorCallbackPtr);
+    LeaderboardSetScore: function (id, callbackPtr, namePtr, score, extraDataPtr) {
+        var name = UTF8ToString(namePtr);
+        var extraData = UTF8ToString(extraDataPtr) || undefined;
+        yandexGames.playerRequest(id, callbackPtr, function (active) {
+            yandexGames.throwIfSdkNotInitialized();
+            if (!yandexGames.playerAccount.isAuthorized())
+                throw new Error('Needs authorization.');
+            return yandexGames.sdk.isAvailableMethod('leaderboards.setScore').then(function (available) {
+                if (!active())
+                    return;
+                if (!available)
+                    throw new Error('leaderboards.setScore unavailable.');
+                return yandexGames.sdk.leaderboards.setScore(name, score, extraData)
+                    .catch(yandexGames.leaderboardFailure);
+            });
+        });
     },
-    PlayerAccountGetStats: function (keysJsonPtr, successCallbackPtr, errorCallbackPtr) {
-        var keysJson = UTF8ToString(keysJsonPtr);
-        yandexGames.playerAccountGetStats(keysJson, successCallbackPtr, errorCallbackPtr);
+    LeaderboardGetPlayerEntry: function (id, callbackPtr, namePtr, pictureSizePtr) {
+        var name = UTF8ToString(namePtr);
+        var size = UTF8ToString(pictureSizePtr);
+        yandexGames.playerRequest(id, callbackPtr, function (active) {
+            yandexGames.throwIfSdkNotInitialized();
+            if (!yandexGames.playerAccount.isAuthorized())
+                throw new Error('Needs authorization.');
+            return yandexGames.sdk.isAvailableMethod('leaderboards.getPlayerEntry').then(function (available) {
+                if (!active() || !available)
+                    throw new Error('leaderboards.getPlayerEntry unavailable.');
+                return yandexGames.sdk.leaderboards.getPlayerEntry(name).catch(yandexGames.leaderboardFailure);
+            }).then(function (entry) { return yandexGames.leaderboardEntry(entry, size); }).catch(function (error) {
+                if (error && error.code === 'LEADERBOARD_PLAYER_NOT_PRESENT')
+                    return null;
+                throw error;
+            });
+        });
     },
-    PlayerAccountGetProfileData: function (successCallbackPtr, errorCallbackPtr, pictureSizePtr) {
-        yandexGames.throwIfSdkNotInitialized();
-        var pictureSize = UTF8ToString(pictureSizePtr);
-        yandexGames.playerAccountGetProfileData(successCallbackPtr, errorCallbackPtr, pictureSize);
+    LeaderboardGetEntries: function (id, callbackPtr, namePtr, top, around, includeSelf, pictureSizePtr) {
+        var name = UTF8ToString(namePtr);
+        var size = UTF8ToString(pictureSizePtr);
+        yandexGames.playerRequest(id, callbackPtr, function () {
+            yandexGames.throwIfSdkNotInitialized();
+            return yandexGames.sdk.leaderboards.getEntries(name, {
+                includeUser: !!includeSelf && yandexGames.playerAccount.isAuthorized(),
+                quantityAround: around,
+                quantityTop: top,
+            }).then(function (response) { return ({
+                leaderboard: yandexGames.leaderboardDescription(response.leaderboard),
+                ranges: response.ranges,
+                userRank: response.userRank,
+                entries: response.entries.map(function (entry) { return yandexGames.leaderboardEntry(entry, size); }),
+            }); }, yandexGames.leaderboardFailure);
+        });
     },
-    RemoteConfigurationGetFlags: function (defaultFlagsJsonPtr, clientFeaturesJsonPtr, resultCallbackPtr, errorCallbackPtr) {
-        yandexGames.throwIfSdkNotInitialized();
-        var defaultFlagsJson = UTF8ToString(defaultFlagsJsonPtr);
-        var clientFeaturesJson = UTF8ToString(clientFeaturesJsonPtr);
-        yandexGames.remoteConfigurationGetFlags(defaultFlagsJson, clientFeaturesJson, resultCallbackPtr, errorCallbackPtr);
-    },
-    InterstitialAdShow: function (openCallbackPtr, closeCallbackPtr, errorCallbackPtr, offlineCallbackPtr) {
-        yandexGames.throwIfSdkNotInitialized();
-        yandexGames.interstitialAdShow(openCallbackPtr, closeCallbackPtr, errorCallbackPtr, offlineCallbackPtr);
-    },
-    RewardedAdShow: function (openCallbackPtr, rewardedCallback, closeCallbackPtr, errorCallbackPtr) {
-        yandexGames.throwIfSdkNotInitialized();
-        yandexGames.rewardedAdShow(openCallbackPtr, rewardedCallback, closeCallbackPtr, errorCallbackPtr);
-    },
-    StickyAdGetStatus: function (resultCallbackPtr) {
-        yandexGames.throwIfSdkNotInitialized();
-        yandexGames.stickyAdGetStatus(resultCallbackPtr);
-    },
-    StickyAdShow: function () {
-        yandexGames.throwIfSdkNotInitialized();
-        yandexGames.stickyAdShow();
-    },
-    StickyAdHide: function () {
-        yandexGames.throwIfSdkNotInitialized();
-        yandexGames.stickyAdHide();
-    },
-    WarmupBilling: function (successCallbackPtr) {
-        yandexGames.warmupBilling(successCallbackPtr);
-    },
-    BillingPurchaseProduct: function (productIdPtr, successCallbackPtr, errorCallbackPtr, developerPayloadPtr) {
-        yandexGames.throwIfSdkNotInitialized();
-        var productId = UTF8ToString(productIdPtr);
-        var developerPayload = UTF8ToString(developerPayloadPtr);
-        if (developerPayload.length === 0) {
-            developerPayload = undefined;
-        }
-        yandexGames.billingPurchaseProduct(productId, successCallbackPtr, errorCallbackPtr, developerPayload);
-    },
-    BillingGetPurchasedProducts: function (successCallbackPtr, errorCallbackPtr) {
-        yandexGames.throwIfSdkNotInitialized();
-        yandexGames.billingGetPurchasedProducts(successCallbackPtr, errorCallbackPtr);
-    },
-    BillingGetCatalogProducts: function (successCallbackPtr, errorCallbackPtr, currencyPictureSizePtr) {
-        yandexGames.throwIfSdkNotInitialized();
-        var currencyPictureSize = UTF8ToString(currencyPictureSizePtr);
-        yandexGames.billingGetCatalogProducts(successCallbackPtr, errorCallbackPtr, currencyPictureSize);
-    },
-    BillingConsumeProduct: function (purchasedProductTokenPtr, successCallbackPtr, errorCallbackPtr) {
-        yandexGames.throwIfSdkNotInitialized();
-        var purchasedProductToken = UTF8ToString(purchasedProductTokenPtr);
-        yandexGames.billingConsumeProduct(purchasedProductToken, successCallbackPtr, errorCallbackPtr);
-    },
-    LeaderboardGetDescription: function (leaderboardNamePtr, successCallbackPtr, errorCallbackPtr) {
-        var leaderboardName = UTF8ToString(leaderboardNamePtr);
-        yandexGames.leaderboardGetDescription(leaderboardName, successCallbackPtr, errorCallbackPtr);
-    },
-    LeaderboardSetScore: function (leaderboardNamePtr, score, successCallbackPtr, errorCallbackPtr, extraDataPtr) {
-        yandexGames.throwIfSdkNotInitialized();
-        var leaderboardName = UTF8ToString(leaderboardNamePtr);
-        var extraData = UTF8ToString(extraDataPtr);
-        if (extraData.length === 0) {
-            extraData = undefined;
-        }
-        yandexGames.leaderboardSetScore(leaderboardName, score, successCallbackPtr, errorCallbackPtr, extraData);
-    },
-    LeaderboardGetPlayerEntry: function (leaderboardNamePtr, successCallbackPtr, errorCallbackPtr, pictureSizePtr) {
-        yandexGames.throwIfSdkNotInitialized();
-        var leaderboardName = UTF8ToString(leaderboardNamePtr);
-        var pictureSize = UTF8ToString(pictureSizePtr);
-        yandexGames.leaderboardGetPlayerEntry(leaderboardName, successCallbackPtr, errorCallbackPtr, pictureSize);
-    },
-    LeaderboardGetEntries: function (leaderboardNamePtr, successCallbackPtr, errorCallbackPtr, topPlayersCount, competingPlayersCount, includeSelf, pictureSizePtr) {
-        yandexGames.throwIfSdkNotInitialized();
-        var leaderboardName = UTF8ToString(leaderboardNamePtr);
-        var pictureSize = UTF8ToString(pictureSizePtr);
-        yandexGames.leaderboardGetEntries(leaderboardName, successCallbackPtr, errorCallbackPtr, topPlayersCount, competingPlayersCount, !!includeSelf, pictureSize);
-    },
-    FeedbackCanReview: function (resultCallbackPtr) {
-        yandexGames.throwIfSdkNotInitialized();
-        yandexGames.feedbackCanReview(resultCallbackPtr);
-    },
-    FeedbackRequestReview: function (resultCallbackPtr) {
-        yandexGames.throwIfSdkNotInitialized();
-        yandexGames.feedbackRequestReview(resultCallbackPtr);
-    },
-    ShortcutCanShowPrompt: function (resultCallbackPtr) {
-        yandexGames.throwIfSdkNotInitialized();
-        yandexGames.shortcutCanShowPrompt(resultCallbackPtr);
-    },
-    ShortcutShowPrompt: function (resultCallbackPtr) {
-        yandexGames.throwIfSdkNotInitialized();
-        yandexGames.shortcutShowPrompt(resultCallbackPtr);
+    RegisterSessionEvents: function (callback) {
+        yandexGames.sessionCallback = callback;
     },
     GetYandexGamesSdkEnvironment: function () {
         yandexGames.throwIfSdkNotInitialized();
@@ -780,28 +722,9 @@ var yandexGamesLibrary = {
         yandexGames.throwIfSdkNotInitialized();
         return yandexGames.getServerTime();
     },
-    GamesAPIGetAllGames: function (successCallbackPtr, errorCallbackPtr) {
-        yandexGames.throwIfSdkNotInitialized();
-        yandexGames.gamesAPIGetAllGames(successCallbackPtr, errorCallbackPtr);
-    },
-    GamesAPIGetGameByID: function (gameId, successCallbackPtr, errorCallbackPtr) {
-        yandexGames.throwIfSdkNotInitialized();
-        yandexGames.gamesAPIGetGameByID(gameId, successCallbackPtr, errorCallbackPtr);
-    },
     ScreenIsFullScreen: function () {
         yandexGames.throwIfSdkNotInitialized();
         return yandexGames.screenIsFullscreen();
-    },
-    ScreenSetFullscreen: function (isFullscreen, successCallbackPtr, errorCallbackPtr) {
-        yandexGames.throwIfSdkNotInitialized();
-        yandexGames.setFullscreen(!!isFullscreen, successCallbackPtr, errorCallbackPtr);
-    },
-    ClipboardWrite: function (clipboardTextPtr) {
-        var clipboardText = UTF8ToString(clipboardTextPtr);
-        yandexGames.clipboardWrite(clipboardText);
-    },
-    ClipboardRead: function (successCallbackPtr, errorCallbackPtr) {
-        yandexGames.clipboardRead(successCallbackPtr, errorCallbackPtr);
     },
     GetDeviceInfo: function () {
         yandexGames.throwIfSdkNotInitialized();

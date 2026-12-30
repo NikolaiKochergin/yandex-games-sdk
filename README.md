@@ -1,47 +1,163 @@
-# 🎮 Yandex Games SDK for Unity
+# Yandex Games SDK для Unity 2.0.0
 
-Интеграция с [Yandex Games](https://yandex.ru/games) для Unity WebGL.
+Пакет `com.verve-place.yandexgames` связывает Unity WebGL с [HTML5 SDK Яндекс Игр](https://yandex.ru/dev/games/doc/ru/sdk/sdk-about). В Unity Editor запросы обрабатывает локальный симулятор.
 
-[![Install via GitHub](https://img.shields.io/badge/Install-via%20GitHub-green?logo=github)](https://github.com/NikolaiKochergin/yandex-games-sdk.git)  
-👉 [Demo](https://yandex.ru/games/app/435941?draft=true)
+**[Открыть демо в Яндекс Играх](https://yandex.ru/games/app/435941?draft=true)** · Черновик версии 2.0.0
 
----
+В демо можно проверить рекламу, облачные сохранения, лидерборды и асинхронный мультиплеер. Для лидербордов на этой странице используются имена `leaderboardNumeric` и `leaderboardTime`. В примере из пакета по умолчанию выбраны `numeric` и `timeric`. В своей игре укажите технические имена из консоли Яндекс Игр.
 
-## 📦 Установка
+[Переход с 1.3.1](MIGRATION.md) · [Изменения версии](CHANGELOG.md) · [Лицензия кода](LICENSE.md) · [Ресурсы примеров](Third%20Party%20Notices.md)
 
-### 🔧 Через Unity Package Manager
+## Совместимость
 
-1. Открой Unity  
-2. Перейди: `Window → Package Manager`  
-3. Нажми **+** → **Add package from Git URL...**  
-4. Вставь следующую ссылку:
+| Компонент | Условия |
+|---|---|
+| Unity | В манифесте указана 6000.7. Контрольная версия — 6000.7.1f1 с Web Build Support |
+| Платформа | WebGL, ZIP в консоли Яндекс Игр. Плагин загружает `/sdk.js` |
+| Editor | Локальные данные, реклама и покупки без сетевых запросов к платформе |
+| Playtesting Sample | uGUI с TextMesh Pro, TMP Essential Resources, Audio, Input Manager (Old) или Both |
+| Unity Localization | Опционально. При наличии `com.unity.localization` версии 1.5.4 или новее в сборку SDK включается `YandexGamesLocaleSelector` |
 
+## Установка
+
+В Unity откройте **Window → Package Manager**. Выберите один способ установки.
+
+- Для Git выберите **Install package from git URL** и вставьте ссылку с тегом версии.
+
+  ```text
+  https://github.com/NikolaiKochergin/yandex-games-sdk.git#2.0.0
+  ```
+
+- Для архива `com.verve-place.yandexgames-2.0.0.tgz` используйте **Install package from tarball** без распаковки.
+- Для `com.verve-place.yandexgames-2.0.0.zip` распакуйте пакет вне папки `Assets`, выберите **Install package from disk** и укажите файл `package.json`. Сохраните распакованную папку, пока проект ссылается на неё.
+
+Архивы доступны в [релизе 2.0.0](https://github.com/NikolaiKochergin/yandex-games-sdk/releases/tag/2.0.0). Для проектов, остающихся на 1.3.1, закрепите тег `#1.3.1` до миграции.
+
+Проверьте в Package Manager имя `com.verve-place.yandexgames` и версию `2.0.0`. Если код игры находится в собственной сборке, добавьте ссылку на `VervePlace.YandexGames` в её `.asmdef`. Устанавливать Node.js или TypeScript в проект игры не требуется.
+
+Для запуска примера импортируйте **Playtesting Sample** на вкладке **Samples** пакета. Если в проекте ещё нет ресурсов TMP, выберите **Window → TextMeshPro → Import TMP Essential Resources**. Откройте `PlaytestingScene.unity` внутри `Assets/Samples/Yandex Games SDK/<версия>/Playtesting Sample/` и нажмите Play. В **Window → Yandex Games → Simulator** можно переключить профиль, задержку, ошибки, сценарии рекламы и оплат. Данные симулятора сбрасываются между запусками.
+
+### Дополнительно для Codex
+
+При желании распакуйте отдельный архив `verve-yandex-games-skill-2.0.0.zip` в `.agents/skills/` в корне проекта игры. Проверьте путь `.agents/skills/verve-yandex-games/SKILL.md`. Пример запроса к Codex — «Используй $verve-yandex-games, чтобы подключить рекламу к существующему сервису игры и проверить её в симуляторе». Для работы SDK в Unity этот архив не требуется.
+
+## Первый запуск в своей сцене
+
+Добавьте компонент на активный объект. В минимальной сцене интерфейс готов сразу после инициализации. При дополнительной загрузке данных перенесите `GameReady()` туда, где игра уже принимает ввод.
+
+```csharp
+using System.Collections;
+using UnityEngine;
+using VervePlace.YandexGames;
+
+public sealed class GameBootstrap : MonoBehaviour
+{
+    private IEnumerator Start()
+    {
+        yield return YandexGamesSDK.Initialize(null, error => Debug.LogError(error));
+        if (!YandexGamesSDK.IsInitialized) yield break;
+
+        Debug.Log(YandexGamesSDK.Environment.i18n.lang);
+        GameplayMarkup.GameReady();
+    }
+}
 ```
-https://github.com/NikolaiKochergin/yandex-games-sdk.git
+
+- При ошибке запуска проверьте `YandexGamesSDK.State` и `LastInitializationError`. Для повтора снова запустите корутину `Initialize`. Одновременные вызовы ожидают одну попытку.
+- Вызывайте `GameplayMarkup.GameStart()` при начале игры и `GameStop()` при выходе в меню или паузе. Подписывайтесь на `GameplayMarkup.GamePaused` для остановки игрового времени и звука. Снимайте подписки при уничтожении объекта.
+- Передавайте `onErrorCallback` и восстанавливайте состояние интерфейса при отказе. Для одноразовых запросов без обработчика ошибок SDK пишет ошибку в лог. При смене профиля заново загрузите данные игрока.
+
+Если нужен язык платформы, дождитесь запуска SDK перед инициализацией Unity Localization. Селектор сначала проверяет сохранённый язык, если сохранение включено, затем доступный язык платформы и в конце язык по умолчанию. При более раннем запуске Localization язык автоматически не переключается. В Editor загруженный SDK берёт язык из симулятора.
+
+## Примеры вызовов
+
+После успешного запуска можно запросить открытую таблицу. Укажите её техническое имя из консоли разработчика. В сцене есть пресеты `numeric` и `timeric`. Непустое имя в поле ввода имеет приоритет для всех четырёх кнопок.
+
+```csharp
+Leaderboard.GetEntries("numeric",
+    result => Debug.Log(result.entries.Length),
+    error => Debug.LogWarning(error),
+    topPlayersCount: 5, includeSelf: false);
 ```
 
----
+Пустая таблица может вернуть ноль записей. Для `SetScore` и `GetPlayerEntry` нужен авторизованный игрок. Отсутствие результата игрока обрабатывайте как `null`. При 404 проверьте техническое имя и текущий черновик.
 
-## 🕹️ Демо
+В ответе `GetDescription` и в поле `leaderboard` ответа `GetEntries` читайте `description.score_format.type` (`numeric` или `time`, время в миллисекундах). Поле `description.type` сохранено для совместимости. Направление задаёт `description.sort_order` (`ASC` для возрастания, `DESC` для убывания). У `ASC` флаг `invert_sort_order` равен `true`. Формат времени допускает оба направления. [Контракт HTML5](https://yandex.ru/dev/games/doc/ru/sdk/sdk-leaderboard).
 
-🎯 Готовая игра с интеграцией SDK:  
-👉 [Demo](https://yandex.ru/games/app/435941?draft=true)
+### Свои лидерборды в Editor
 
----
+Откройте **Window → Yandex Games → Simulator → Leaderboards**. При первом запуске уже доступны `numeric` (очки) и `timeric` (миллисекунды) с 30 соперниками в каждой. Если в проекте сохранены свои таблицы, **Add missing presets** добавит недостающие, сохранив существующие настройки. Удалённые таблицы сами не восстанавливаются.
 
-## 📚 Документация
+**Board** переключает таблицу. Просматривайте все записи по пять через **Previous** и **Next** или введите номер страницы. Нажмите строку, чтобы увидеть полное имя, ID, исходный результат и `extraData`. Поле `player.profilePicture` открытого профиля содержит локальный адрес PNG (`file://`), который можно передать в `RemoteImage` или `UnityWebRequestTexture`. У закрытых профилей пустые имя и ссылки на аватар, разрешения на имя и аватар имеют значение `forbid`.
 
-- [Официальная документация Yandex Games](https://yandex.ru/dev/games/)  
-- [Unity WebGL & JS-взаимодействие](https://docs.unity3d.com/Manual/webgl-interactingwithbrowserscripting.html)
+1. Чтобы создать таблицу, введите в **Technical name** имя из кода игры, например `weekly`. Нажмите **+ Numeric** или **+ Time (ms)**. Задайте **Sort order**, число соперников **Generated players** (0–500), **Minimum** и **Maximum**. При выключенной настройке **Random scores** результаты распределяются равномерно.
+2. **Regenerate players** меняет имена и результаты созданных генератором соперников и включает **Random scores**. Набор сохраняется между запросами и перезапусками. Переключатели **Private profiles** и **Long names** добавляют примеры закрытых профилей и длинных имён. В **Custom players → + Add player** можно задать имя, результат, `extraData` и флаг закрытого профиля. Для пустой таблицы выставьте 0, уберите ручные записи, отключите **Seed local score** и нажмите **Reset score**.
+3. Чтобы проверить свою позицию без предварительного вызова `SetScore`, включите **Seed local score**, задайте **Local score** и авторизуйтесь в **Simulator → Player → Sign in**. Во время игры `SetScore` меняет результат этой сессии. **Reset score** возвращает выбранной таблице начальный результат. Изменение соперников сохраняет текущий результат игрока.
+4. Для второй таблицы введите новое имя в **Technical name** и нажмите **Copy selected** или создайте новый набор. Копии независимы. В PlaytestingScene имена появляются в списке автоматически. Очистите поле ручного ввода, если хотите выбирать из списка.
+5. В игре используйте обычный вызов, например `Leaderboard.GetEntries("weekly", result => Debug.Log(result.entries.Length))`. Настройки действуют со следующего запроса. Для выборки более пяти записей передайте `topPlayersCount` до 20. Размер пула и размер ответа задаются отдельно.
 
----
+Настройки таблиц автоматически сохраняются в EditorPrefs локально для пути проекта и переживают перезапуск Unity. Текущие результаты игры сбрасываются между запусками Play Mode. Моки не создают таблиц на платформе и не включаются в WebGL.
 
-## 🧑‍💻 Автор
+По умолчанию незаданные имена получают стандартную таблицу с 30 соперниками. **Configured only (404)** помогает ловить опечатки, возвращая ошибку для любого имени вне списка. В **Simulation options** доступны сброс лимитов запросов, **Hide sample players** для скрытия соперников и **Missing board (404)** для ошибки на конкретном имени. Переключатель **timeric: fastest first** относится к стандартной `timeric`. Если вы создали для неё собственный мок, приоритет у его настроек.
 
-[Nikolai Kochergin](https://github.com/NikolaiKochergin)
+При обновлении SDK также обновите `index.html` из VerveTemplate. Для ошибки 404, уже переданной в обработчик запроса лидерборда, шаблон проверяет совпадение сообщения и стека с повторным уведомлением Unity. Остальные ошибки обрабатывает загрузчик Unity.
 
----
+### Проверка рекламы в Editor
 
-## 📝 Лицензия
+После инициализации вызовите обычный метод показа в Play Mode. В режиме **Visual** по умолчанию кнопки появляются прямо в Game View. Префабы и отдельное окно симулятора для показа не нужны.
 
-Этот проект распространяется под лицензией MIT.
+| Вызов | Результат |
+|---|---|
+| `InterstitialAd.Show()` | «Закрыть» и крестик завершают показ с `wasShown = true` |
+| `RewardedAd.Show(...)` | «Получить награду» вызывает награду один раз и закрывает окно. Крестик и «Закрыть без награды» вызывают только закрытие |
+| `StickyAd.Show()` / `StickyAd.Hide()` | Показывают и скрывают нижний баннер. Он не ставит игру на паузу |
+
+В **Window → Yandex Games → Simulator → Advertising** выберите сценарий отдельно для **Interstitial** и **Rewarded** до вызова рекламы. **Close delay (s)** задаёт время до разблокировки всех кнопок в Visual от 0 до 30 секунд. По умолчанию закрывать можно сразу. **Visual banner** управляет видимостью заглушки, **Banner available** имитирует доступность баннера на платформе.
+
+Для проверки без кликов выберите **Complete**, **Skip**, **Error**, **Offline** или **Duplicate Reward**. В режиме **Manual** завершайте показ кнопками в Simulator. Вне Play Mode и при запуске с `-nographics` режим Visual автоматически завершает показ как Complete.
+
+При открытии полноэкранного объявления симулятор отправляет `GameplayMarkup.GamePaused` и перехватывает нажатия по UI под заглушкой. Уже активная пауза сохраняется. Игра сама управляет звуком, игровым временем и прямым чтением ввода по событию паузы. Таймер рекламы работает при `Time.timeScale = 0`.
+
+Выдавайте награду только из `onRewardedCallback`. Закрытие окна само по себе не подтверждает просмотр.
+
+```csharp
+RewardedAd.Show(
+    onRewardedCallback: () => Debug.Log("Награда подтверждена"),
+    onCloseCallback: () => Debug.Log("Видео закрыто"),
+    onErrorCallback: error => Debug.LogWarning(error));
+```
+
+### Асинхронный мультиплеер
+
+В асинхронном мультиплеере вызывайте `Multiplayer.InitializeSessions` для получения массива соперников. Пустой массив допустим. После инициализации записывайте ходы через `Commit` и завершайте запись вызовом `Push`. Для словаря нужен `using System.Collections.Generic;`.
+
+```csharp
+Multiplayer.Commit(new Dictionary<string, string>
+{
+    ["action"] = "jump",
+    ["height"] = "24.5",
+    ["code"] = "0015"
+}, error => Debug.LogWarning(error));
+```
+
+При чтении хода используйте `transaction.payload.GetFloat("height")`, `GetString("code")` или `Get<int>("lives", 3)`. Эти же методы доступны для значений Remote Config. Для сериализуемых моделей есть `Commit<T>`.
+
+Для покупок предусмотрены обычный и подписанный ответы. Подпись проверяет сервер игры. При восстановлении покупок исключайте повторную выдачу по токену. Вызывайте `Billing.ConsumeProduct` после сохранения выданной награды за расходуемый товар.
+
+## Сборка для черновика
+
+Откройте **Window → Yandex Games → Project Validator** и нажмите **Check again** после изменения настроек. Окно проверяет платформу, список сцен, доступность JSLib, настройки сжатия и выбранного шаблона. Для PlaytestingScene дополнительно проверяются TMP и поддержка старого ввода. Собственный шаблон и отсутствие демосцены допустимы. Изменения настроек выполняются только после подтверждения. Перед сборкой WebGL валидатор выводит предупреждения в Console без изменения проекта. Список сцен проверяется только вручную, поскольку скрипт сборки может передать свой набор сцен.
+
+1. Импортируйте **WebGLTemplates** из Samples. Переместите папку `VerveTemplate` из импортированного примера в `Assets/WebGLTemplates/` вместе с изображениями и стилями. Выберите **VerveTemplate** в настройках Web Player.
+2. Оставьте **Metrica Counter Id** пустым или укажите `0`, чтобы отключить Метрику. Для отправки событий укажите собственный положительный числовой ID. Пустые значения **Render Scale** и **Mobile Render Scale** дают коэффициенты 2 и 1,6 соответственно.
+3. Переключите платформу на Web, добавьте свою сцену или `PlaytestingScene` в список сборки. Для первой проверки можно выбрать **Compression Format → Disabled**. Соберите проект.
+4. Упакуйте содержимое выходной папки так, чтобы `index.html` лежал в корне ZIP. Загрузите архив в черновик. Для локального запуска используйте [прокси Яндекс Игр](https://yandex.ru/dev/games/doc/ru/concepts/local-launch). Обычный файловый URL не предоставляет `/sdk.js`.
+
+## Изменения после исходной версии 1.3.1
+
+- Появились повторная инициализация, обработчики отказов, раздельные ответы на параллельные запросы и контроль смены профиля.
+- Добавлены симулятор Editor, запись и воспроизведение нескольких сессий, словари ходов и типизированное чтение.
+- Расширены события платформы, поддержка ТВ, покупки, таблицы и получение сведений о других играх.
+- Обновлены демонстрационная сцена и шаблон с отключаемой Метрикой. Добавлена проверка настроек перед сборкой WebGL.
+
+Автор — [Nikolai Kochergin](https://github.com/NikolaiKochergin). Код SDK распространяется по [лицензии MIT](LICENSE.md). Для ресурсов примеров см. [сведения об авторах и лицензиях](Third%20Party%20Notices.md).

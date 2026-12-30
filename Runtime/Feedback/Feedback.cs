@@ -1,49 +1,23 @@
-﻿using System;
-using System.Runtime.InteropServices;
-using AOT;
-using UnityEngine;
+using System;
 
 namespace VervePlace.YandexGames
 {
     public static class Feedback
     {
-        private static Action<bool, string> s_onGetCanReviewResultCallback;
-        private static Action<bool> s_onGetRequestReviewResultCallback;
-
-        public static void CanReview(Action<bool, string> resultCallback)
+        [Serializable]
+        private class Status
         {
-            s_onGetCanReviewResultCallback = resultCallback;
-            FeedbackCanReview(OnGetCanReviewResultCallback);
+            public bool value = false;
+            public string reason = "";
         }
 
-        [DllImport("__Internal")]
-        private static extern bool FeedbackCanReview(Action<bool, string> canReviewResultCallback);
+        public static void CanReview(Action<bool, string> resultCallback) => CanReview(resultCallback, null);
+        public static void CanReview(Action<bool, string> resultCallback, Action<string> onErrorCallback) =>
+            SdkRequests.Query<Status>(SdkOperation.CanReview,
+                s => resultCallback?.Invoke(s.value, s.reason ?? ""), onErrorCallback);
 
-        [MonoPInvokeCallback(typeof(Action<bool, string>))]
-        private static void OnGetCanReviewResultCallback(bool canReview, string reason)
-        {
-            if (YandexGamesSDK.CallbackLogging)
-                Debug.Log($"{nameof(Feedback)}.{nameof(OnGetCanReviewResultCallback)} invoked, {nameof(canReview)} = {canReview}, {nameof(reason)} = {reason}");
-            
-            s_onGetCanReviewResultCallback?.Invoke(canReview, reason);
-        }
-
-        public static void RequestReview(Action<bool> resultCallback)
-        {
-            s_onGetRequestReviewResultCallback = resultCallback;
-            FeedbackRequestReview(OnGetRequestReviewCallback);
-        }
-
-        [DllImport("__Internal")]
-        private static extern bool FeedbackRequestReview(Action<bool> requestReviewResultCallback);
-
-        [MonoPInvokeCallback(typeof(Action<bool>))]
-        private static void OnGetRequestReviewCallback(bool isFeedbackSent)
-        {
-            if (YandexGamesSDK.CallbackLogging)
-                Debug.Log($"{nameof(Feedback)}.{nameof(OnGetRequestReviewCallback)} invoked, {nameof(isFeedbackSent)} = {isFeedbackSent}");
-            
-            s_onGetRequestReviewResultCallback?.Invoke(isFeedbackSent);
-        }
+        public static void RequestReview(Action<bool> resultCallback) => RequestReview(resultCallback, null);
+        public static void RequestReview(Action<bool> resultCallback, Action<string> onErrorCallback) =>
+            SdkRequests.Call(SdkOperation.Review, result => resultCallback?.Invoke(result == "true"), onErrorCallback);
     }
 }

@@ -1,4 +1,4 @@
-﻿using TMPro;
+using TMPro;
 using UnityEngine;
 
 namespace VervePlace.YandexGames.Samples
@@ -7,9 +7,11 @@ namespace VervePlace.YandexGames.Samples
     {
         [SerializeField] private TMP_Text _resultText;
 
-        public void OnCanReviewButtonClicked() => Feedback.CanReview(OnGetCanReviewResultCallback);
+        public void OnCanReviewButtonClicked() => Feedback.CanReview(OnGetCanReviewResultCallback, OnError);
 
-        public void OnRequestReviewButtonClicked() => Feedback.RequestReview(OnGetRequestReviewResultCallback);
+        public void OnRequestReviewButtonClicked() => Feedback.RequestReview(OnGetRequestReviewResultCallback, OnError);
+
+        private void OnError(string message) => _resultText.text = message;
 
         private void OnGetCanReviewResultCallback(bool canReview, string reason) =>
             _resultText.text = canReview 
